@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tartarus</string>
+    <string name="browser_name">Tartarus Browser</string>
+    <string name="clean_link">Clean link</string>
+    <string name="channel_status">Protection status</string>
+    <string name="notif_title">Tartarus is blocking ads</string>
+    <string name="notif_text">%d blocked today</string>
+    <string name="stop">Stop</string>
+
+    <string name="tab_protect">Protect</string>
+    <string name="tab_activity">Activity</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="status_on">Protection on</string>
+    <string name="status_off">Protection off</string>
+    <string name="status_on_detail">Ads, trackers and malware are blocked for every app on this phone.</string>
+    <string name="status_off_detail">Turn on to block ads, trackers and malware across every app. Nothing leaves your phone: filtering happens on the device.</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
+    <string name="strength">Strength</string>
+    <string name="preset_balanced">Balanced</string>
+    <string name="preset_strict">Strict</string>
+    <string name="preset_balanced_detail">Blocks all ads, trackers and malware without breaking apps. Recommended.</string>
+    <string name="preset_strict_detail">Adds larger lists, social widgets and annoyances. Some sites or apps may break; fix them from Activity.</string>
+    <string name="blocked_today">blocked today</string>
+    <string name="blocked_total">blocked in total</string>
+    <string name="queries_summary">%1$d lookups checked, %2$d%% blocked</string>
+    <string name="open_browser">Open Tartarus Browser</string>
+    <string name="browser_hint">For websites, the built-in browser also removes ads served from a site\'s own domain, cosmetic leftovers and pop-ups, which DNS blocking alone can\'t reach.</string>
+    <string name="filters">Filters</string>
+    <string name="filters_detail">Built %1$s · %2$d domains (+%3$d in Strict)</string>
+    <string name="last_update">Last update check: %s</string>
+    <string name="warn_battery">Your phone may stop Tartarus in the background to save battery, and blocking would silently end. Allow it to run unrestricted.</string>
+    <string name="fix">Fix</string>
+    <string name="warn_private_dns">Private DNS is set to a provider hostname, so Android sends lookups straight to it and Tartarus can\'t filter them. Set Private DNS to Off or Automatic.</string>
+    <string name="open_settings">Open settings</string>
+
+    <string name="blocked_only">Blocked</string>
+    <string name="all_lookups">All lookups</string>
+    <string name="no_activity">Nothing yet. Turn protection on and use your phone as normal.</string>
+    <string name="unknown_app">Unknown app</string>
+    <string name="repair_hint">If an app broke right after this block, allow it for that app only. Ads elsewhere stay blocked.</string>
+    <string name="allow_for_app">Allow for %s only</string>
+    <string name="allow_everywhere">Allow everywhere</string>
+    <string name="block_everywhere">Block everywhere</string>
+    <string name="copy">Copy domain</string>
+    <string name="close">Close</string>
+    <string name="reason_app_exception">Let through for this app (your exception)</string>
+    <string name="reason_cname">Blocked: disguised as %s</string>
+    <string name="reason_core">Blocked: core ad or tracker</string>
+    <string name="reason_user">Blocked: your blocklist</string>
+    <string name="reason_list">Blocked: filter list</string>
+    <string name="reason_allowed">Allowed by an exception</string>
+    <string name="reason_pass">Allowed</string>
+
+    <string name="apps_intro">Every app is protected by default. Switch an app off only if it refuses to work while protected, such as some work VPN or banking apps.</string>
+    <string name="search_apps">Search apps</string>
+    <string name="app_blocked_count">%d blocked</string>
+    <string name="not_protected">not protected</string>
+
+    <string name="upstream_dns">Upstream DNS</string>
+    <string name="upstream_hint">Lookups Tartarus doesn\'t block are answered by this resolver.</string>
+    <string name="custom">Custom</string>
+    <string name="custom_hint">Resolver IP addresses, comma-separated</string>
+    <string name="save">Save</string>
+    <string name="filter_updates">Filter updates</string>
+    <string name="update_now">Update filters now</string>
+    <string name="auto_start">Start protection when the phone starts</string>
+    <string name="my_rules">My rules</string>
+    <string name="my_rules_hint">One domain per line. Your rules beat every filter list and cover subdomains too.</string>
+    <string name="my_allowlist">My allowlist</string>
+    <string name="my_blocklist">My blocklist</string>
+    <string name="app_exceptions">Per-app exceptions</string>
+    <string name="remove">Remove</string>
+    <string name="about">About</string>
+    <string name="about_text">Tartarus %s by ItzAeksia. Free and open source under GPLv3. No ads let through for money, ever. No telemetry, no accounts.</string>
+    <string name="source_code">Source code</string>
+    <string name="reset_stats">Reset statistics</string>
+
+    <string name="link_cleaned">Clean link copied</string>
+    <string name="link_already_clean">Link was already clean; copied</string>
+</resources>

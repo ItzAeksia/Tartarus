@@ -1,0 +1,98 @@
+# Builds the APKs and publishes a GitHub release for tags like v0.1.0-alpha.1.
+# Release signing uses these repository secrets when present:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them the APK is signed with a throwaway debug key (fine for testing,
+# but users can't update between builds signed with different keys).
+name: Android
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the Rust core for Android
+        run: |
+          cargo install cargo-ndk --locked
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o android/app/src/main/jniLibs \
+            build --release -p tartarus-jni
+
+      - name: Compile the built-in filter bundle
+        run: |
+          scripts/fetch-lists.sh lists
+          cargo run --release -p tartarus-cli -- compile filters lists out
+          cp out/tartarus-unsigned.bundle android/app/src/main/assets/tartarus.bundle
+
+      - name: Bundle uBlock Origin for the built-in browser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R gorhill/uBlock --pattern '*.firefox.signed.xpi' -D ubo
+          mkdir -p android/app/src/main/assets/extensions/ublock
+          unzip -q ubo/*.xpi -d android/app/src/main/assets/extensions/ublock
+          ls ubo
+
+      - name: Set up release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "TARTARUS_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APKs
+        working-directory: android
+        env:
+          TARTARUS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TARTARUS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TARTARUS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            sed -i "s/^versionName=.*/versionName=${GITHUB_REF_NAME#v}/" version.properties
+          fi
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APKs
+        run: |
+          mkdir dist
+          for f in android/app/build/outputs/apk/release/*.apk; do
+            abi=$(basename "$f" .apk | sed -E 's/^app-(.*)-release(-unsigned)?$/\1/')
+            cp "$f" "dist/tartarus-${GITHUB_REF_NAME}-${abi}.apk"
+          done
+          cp out/report.md dist/filter-report.md
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: dist/
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true

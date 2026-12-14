@@ -1,0 +1,94 @@
+# Breakage test suite (domain level). Before a bundle ships, the compiler
+# checks every domain here against the Strict preset. Any list rule that
+# would block one is held back and named in report.md; the rest ships.
+
+# Connectivity, time, push notifications, sign-in
+connectivitycheck.gstatic.com
+time.android.com
+mtalk.google.com
+fcm.googleapis.com
+firebaseinstallations.googleapis.com
+accounts.google.com
+www.google.com
+www.googleapis.com
+www.gstatic.com
+fonts.gstatic.com
+login.microsoftonline.com
+login.live.com
+account.samsung.com
+appleid.apple.com
+challenges.cloudflare.com
+
+# App stores and updates
+play.google.com
+play.googleapis.com
+android.clients.google.com
+galaxystore.samsung.com
+f-droid.org
+github.com
+api.github.com
+objects.githubusercontent.com
+raw.githubusercontent.com
+
+# Banking and payments (UK first)
+www.paypal.com
+wise.com
+monzo.com
+api.monzo.com
+starlingbank.com
+revolut.com
+www.barclays.co.uk
+www.hsbc.co.uk
+www.lloydsbank.com
+www.halifax.co.uk
+www.natwest.com
+www.santander.co.uk
+www.nationwide.co.uk
+www.stripe.com
+js.stripe.com
+checkout.stripe.com
+pay.google.com
+
+# Government and health
+www.gov.uk
+www.nhs.uk
+www.hmrc.gov.uk
+
+# Video, music, maps
+www.youtube.com
+m.youtube.com
+i.ytimg.com
+redirector.googlevideo.com
+open.spotify.com
+api.spotify.com
+apresolve.spotify.com
+i.scdn.co
+maps.googleapis.com
+maps.google.com
+www.netflix.com
+www.twitch.tv
+
+# Social and messaging (core function only)
+web.whatsapp.com
+g.whatsapp.net
+www.facebook.com
+graph.facebook.com
+www.instagram.com
+i.instagram.com
+discord.com
+gateway.discord.gg
+cdn.discordapp.com
+www.reddit.com
+x.com
+api.x.com
+t.me
+
+# Shopping
+www.amazon.co.uk
+m.media-amazon.com
+www.ebay.co.uk
+
+# Games
+www.epicgames.com
+store.steampowered.com
+api.steampowered.com

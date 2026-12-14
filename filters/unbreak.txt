@@ -1,0 +1,9 @@
+# Functional domains that must always resolve, even if a list blocks them.
+# Allow rules here may only restore functional services (login, payment,
+# CDN, updates, connectivity). The compiler rejects anything that touches a
+# never-allow domain.
+connectivitycheck.gstatic.com
+connectivitycheck.android.com
+clients3.google.com
+time.android.com
+captive.apple.com

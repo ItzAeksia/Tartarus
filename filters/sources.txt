@@ -1,0 +1,26 @@
+# Filter lists compiled into the bundle.
+# Format: <tier> <name> <url>
+#   balanced: blocked in every preset
+#   strict:   blocked only in the Strict preset
+# None of these lists sell allowlisting. Never add one that does.
+# Only domain-level rules are used in Phase 0; path and cosmetic rules arrive
+# with the browser layer in Phase 1.
+
+balanced hagezi-pro          https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt
+balanced hagezi-tif-medium   https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.medium.txt
+balanced adguard-dns         https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt
+balanced peter-lowe          https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblock&showintro=0&mimetype=plaintext
+balanced easylist            https://easylist.to/easylist/easylist.txt
+balanced easyprivacy         https://easylist.to/easylist/easyprivacy.txt
+balanced adguard-base        https://filters.adtidy.org/extension/ublock/filters/2.txt
+balanced adguard-mobile      https://filters.adtidy.org/extension/ublock/filters/11.txt
+balanced adguard-tracking    https://filters.adtidy.org/extension/ublock/filters/3.txt
+balanced ubo-filters         https://ublockorigin.github.io/uAssets/filters/filters.txt
+balanced ubo-privacy         https://ublockorigin.github.io/uAssets/filters/privacy.txt
+balanced ubo-badware         https://ublockorigin.github.io/uAssets/filters/badware.txt
+
+strict   hagezi-pro-plus     https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt
+strict   hagezi-tif          https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt
+strict   hagezi-doh          https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh.txt
+strict   adguard-social      https://filters.adtidy.org/extension/ublock/filters/4.txt
+strict   adguard-annoyances  https://filters.adtidy.org/extension/ublock/filters/14.txt

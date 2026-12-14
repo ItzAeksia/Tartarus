@@ -1,0 +1,43 @@
+# Core ad and tracker domains. No allow rule from any list, and no entry in
+# unbreak.txt, can unblock these or anything under them. Only the user's own
+# allowlist on their device can.
+# Keep this to domains that serve ads or tracking and nothing else.
+doubleclick.net
+googlesyndication.com
+googleadservices.com
+googletagservices.com
+adservice.google.com
+adservice.google.co.uk
+app-measurement.com
+adnxs.com
+adsrvr.org
+amazon-adsystem.com
+criteo.com
+criteo.net
+taboola.com
+outbrain.com
+pubmatic.com
+rubiconproject.com
+openx.net
+casalemedia.com
+moatads.com
+scorecardresearch.com
+quantserve.com
+quantcount.com
+advertising.com
+adcolony.com
+unityads.unity3d.com
+ads.mopub.com
+an.facebook.com
+ads.linkedin.com
+ads.yahoo.com
+media.net
+smartadserver.com
+adform.net
+bidswitch.net
+33across.com
+sharethrough.com
+teads.tv
+yieldmo.com
+3lift.com
+indexww.com
