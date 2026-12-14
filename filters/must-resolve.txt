@@ -29,6 +29,7 @@ github.com
 api.github.com
 objects.githubusercontent.com
 raw.githubusercontent.com
+itzaeksia.github.io
 
 # Banking and payments (UK first)
 www.paypal.com

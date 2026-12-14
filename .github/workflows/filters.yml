@@ -1,5 +1,6 @@
-# Rebuilds the filter bundle every 6 hours and publishes it to the "filters"
-# release, where the apps fetch it. ~3 min a run, ~360 min a month.
+# Rebuilds the filter bundle every 6 hours and publishes it on GitHub Pages
+# (https://itzaeksia.github.io/Tartarus/), where the apps fetch it. Pages is
+# used instead of a release because releases here are immutable.
 # Needs the FILTER_SIGNING_KEY secret (base64 of an Ed25519 PEM private key);
 # without it the run still tests the lists but publishes nothing.
 name: Filters
@@ -9,10 +10,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['filters/**', 'core/**', 'scripts/fetch-lists.sh']
+    paths: ['filters/**', 'core/**', 'scripts/**', '.github/workflows/filters.yml']
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: filters
@@ -22,8 +25,11 @@ jobs:
   bundle:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -44,13 +50,18 @@ jobs:
         if: hashFiles('out/tartarus.bundle') != ''
         run: cargo run --release -p tartarus-cli -- verify out/tartarus.bundle core/tartarus-core/keys/bundle_signing.pub
 
-      - name: Publish
+      - name: Prepare site
         if: hashFiles('out/tartarus.bundle') != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view filters >/dev/null 2>&1 || gh release create filters \
-            --title "Filter bundle" \
-            --notes "Signed filter bundle, rebuilt every 6 hours. The apps download it automatically; you don't need to." \
-            --latest=false
-          gh release upload filters out/tartarus.bundle out/tartarus.bundle.sha256 out/report.md --clobber
+          mkdir site
+          cp out/tartarus.bundle out/tartarus.bundle.sha256 out/report.md site/
+          printf '<!doctype html><title>Tartarus filters</title><p>Signed filter bundle for <a href="https://github.com/ItzAeksia/Tartarus">Tartarus</a>, rebuilt every 6 hours. The app downloads it automatically. <a href="report.md">Latest build report</a>.</p>\n' > site/index.html
+
+      - uses: actions/upload-pages-artifact@v4
+        if: hashFiles('out/tartarus.bundle') != ''
+        with:
+          path: site
+
+      - id: deploy
+        if: hashFiles('out/tartarus.bundle') != ''
+        uses: actions/deploy-pages@v4

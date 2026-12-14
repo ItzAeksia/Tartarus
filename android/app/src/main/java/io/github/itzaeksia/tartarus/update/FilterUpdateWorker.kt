@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Fetches the signed filter bundle from GitHub Releases. Checks the small
+ * Fetches the signed filter bundle from GitHub Pages. Checks the small
  * .sha256 file first, so an unchanged bundle costs a few bytes, not 8 MB.
  * The bundle is only used if its signature verifies.
  */
@@ -72,7 +72,7 @@ class FilterUpdateWorker(context: Context, params: WorkerParameters) : Coroutine
         MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
     companion object {
-        private const val BASE = "https://github.com/ItzAeksia/Tartarus/releases/download/filters"
+        private const val BASE = "https://itzaeksia.github.io/Tartarus"
         const val BUNDLE_URL = "$BASE/tartarus.bundle"
         const val SHA_URL = "$BASE/tartarus.bundle.sha256"
         private const val PERIODIC = "filter-update"

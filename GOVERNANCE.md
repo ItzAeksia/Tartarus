@@ -17,4 +17,4 @@ Donations only (GitHub Sponsors, Ko-fi), with no strings attached.
 
 ## Decisions
 
-The project is led by ItzAeksia. Changes to filter policy (`filters/`) are reviewed in public pull requests, and every filter build publishes its report (`report.md` on the [filters release](https://github.com/ItzAeksia/Tartarus/releases/tag/filters)).
+The project is led by ItzAeksia. Changes to filter policy (`filters/`) are reviewed in public pull requests, and every filter build publishes its report ([report.md](https://itzaeksia.github.io/Tartarus/report.md)).

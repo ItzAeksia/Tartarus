@@ -20,7 +20,7 @@ Tartarus blocks ads, trackers and malware across every app on your phone, and sh
 
 ## Install
 
-Download the APK for your phone from [Releases](https://github.com/ItzAeksia/Tartarus/releases) (`arm64-v8a` for almost every phone made since 2017). F-Droid is planned.
+Download the APK for your phone from [Releases](https://github.com/ItzAeksia/Tartarus/releases) (`arm64-v8a` for almost every phone made since 2017), or add the repo to [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates. IzzyOnDroid, then F-Droid, are planned.
 
 ## Things to know
 
@@ -65,7 +65,7 @@ cd android && ./gradlew assembleDebug
 1. No allowlist for sale. No paid exceptions. See [GOVERNANCE.md](GOVERNANCE.md).
 2. Everything is blocked by default. Only you decide what gets through.
 3. No telemetry. Stats stay on your phone.
-4. No accounts and no servers needed. Filters are static files on GitHub Releases.
+4. No accounts and no servers needed. Filters are static, signed files on GitHub Pages.
 
 ## Licence
 

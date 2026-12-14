@@ -1,0 +1,46 @@
+name: Missed ad
+description: An ad, tracker or annoyance got through
+labels: [missed-ad]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please don't include full URLs, account names or anything personal.
+  - type: input
+    id: where
+    attributes:
+      label: App or website
+      placeholder: e.g. Instagram app, or example.com in Tartarus Browser
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did you see it?
+      options:
+        - In another app (protected by the VPN)
+        - In Tartarus Browser
+        - In another browser
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What got through?
+      description: Describe the ad. A screenshot helps, with anything personal cropped out.
+    validations:
+      required: true
+  - type: input
+    id: domain
+    attributes:
+      label: Domain from the Activity tab (if you have it)
+      description: In Tartarus, open Activity, tap All lookups, tap a likely entry, then Copy domain.
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Strength
+      options: [Balanced, Strict]
+  - type: input
+    id: version
+    attributes:
+      label: Tartarus version and phone model
+      placeholder: e.g. 0.1.0-alpha.1, Galaxy S26 Ultra

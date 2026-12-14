@@ -19,9 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -56,8 +56,9 @@ jobs:
       - name: Set up release signing
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RAW_STORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
+          RAW_KEY_PW: ${{ secrets.KEY_PASSWORD }}
+          RAW_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
             if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
@@ -67,20 +68,31 @@ jobs:
             echo "::warning::No signing secrets (fork or PR from a fork): test build uses a debug key"
             exit 0
           fi
-          # Phones can add line breaks or spaces when pasting; base64 doesn't use them.
-          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null \
-            || { echo "::error::Keystore invalid: re-paste KEYSTORE_BASE64, or check KEYSTORE_PASSWORD / KEY_ALIAS"; exit 1; }
-          echo "TARTARUS_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          # Pasting on a phone can add spaces or line breaks. None of these
+          # values contain whitespace, so strip it everywhere.
+          trim() { printf '%s' "$1" | tr -d ' \r\n\t'; }
+          STORE_PW=$(trim "$RAW_STORE_PW"); KEY_PW=$(trim "$RAW_KEY_PW"); ALIAS=$(trim "$RAW_ALIAS")
+          echo "::add-mask::$STORE_PW"; echo "::add-mask::$KEY_PW"
+          trim "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks" \
+            || { echo "::error::KEYSTORE_BASE64 isn't valid base64: re-paste it"; exit 1; }
+          echo "Decoded keystore: $(stat -c %s "$RUNNER_TEMP/release.jks") bytes (expected about 4,260)"
+          if ! out=$(keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PW" -alias "$ALIAS" 2>&1); then
+            echo "$out" | grep -i 'keytool error' | sed 's/^/keytool says: /'
+            echo "::error::Keystore check failed (see 'keytool says' above)"
+            exit 1
+          fi
+          {
+            echo "TARTARUS_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+            echo "TARTARUS_KEYSTORE_PASSWORD=$STORE_PW"
+            echo "TARTARUS_KEY_PASSWORD=$KEY_PW"
+            echo "TARTARUS_KEY_ALIAS=$ALIAS"
+          } >> "$GITHUB_ENV"
+          echo "Release key OK"
 
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APKs
         working-directory: android
-        env:
-          TARTARUS_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          TARTARUS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          TARTARUS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             sed -i "s/^versionName=.*/versionName=${GITHUB_REF_NAME#v}/" version.properties
