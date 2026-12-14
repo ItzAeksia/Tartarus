@@ -77,7 +77,9 @@ android {
         abortOnError = false
     }
     packaging {
-        jniLibs.useLegacyPackaging = false
+        // Compress native libraries in the APK. GeckoView's engine is huge
+        // uncompressed; this roughly halves the download.
+        jniLibs.useLegacyPackaging = true
     }
     androidResources {
         // The filter bundle is already dense; compressing it gains nothing.
