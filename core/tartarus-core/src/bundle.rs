@@ -169,8 +169,10 @@ impl Bundle {
             let end = pos.checked_add(len * 8).ok_or(BundleError::Truncated)?;
             let raw = b.get(pos..end).ok_or(BundleError::Truncated)?;
             let mut hashes: Vec<u64> = raw
-                .chunks_exact(8)
-                .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| u64::from_le_bytes(*c))
                 .collect();
             // Defend against unsorted input: binary search depends on order.
             if !hashes.windows(2).all(|w| w[0] <= w[1]) {
