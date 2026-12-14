@@ -19,7 +19,12 @@ val versionProps = Properties().apply {
 
 android {
     namespace = "io.github.itzaeksia.tartarus"
-    compileSdk = 37
+    // GeckoView 162 needs Android 17 QPR2 APIs (37.2) at compile time.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.itzaeksia.tartarus"
