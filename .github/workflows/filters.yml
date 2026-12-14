@@ -1,7 +1,7 @@
 # Rebuilds the filter bundle every 6 hours and publishes it to the "filters"
 # release, where the apps fetch it. ~3 min a run, ~360 min a month.
-# Needs the BUNDLE_SIGNING_KEY secret (hex ed25519 private key); without it
-# the run still tests the lists but publishes nothing.
+# Needs the FILTER_SIGNING_KEY secret (base64 of an Ed25519 PEM private key);
+# without it the run still tests the lists but publishes nothing.
 name: Filters
 on:
   schedule:
@@ -30,9 +30,12 @@ jobs:
       - name: Fetch lists
         run: scripts/fetch-lists.sh lists
 
-      - name: Compile, test for breakage, sign
+      - name: Load the filter signing key
         env:
-          TARTARUS_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }}
+          FILTER_SIGNING_KEY: ${{ secrets.FILTER_SIGNING_KEY }}
+        run: scripts/load-signing-key.sh
+
+      - name: Compile, test for breakage, sign
         run: |
           cargo run --release -p tartarus-cli -- compile filters lists out
           cat out/report.md >> "$GITHUB_STEP_SUMMARY"

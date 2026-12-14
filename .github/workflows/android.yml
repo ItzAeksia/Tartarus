@@ -1,8 +1,7 @@
 # Builds the APKs and publishes a GitHub release for tags like v0.1.0-alpha.1.
-# Release signing uses these repository secrets when present:
-#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-# Without them the APK is signed with a throwaway debug key (fine for testing,
-# but users can't update between builds signed with different keys).
+# Release signing uses the repository secrets KEYSTORE_BASE64,
+# KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. Tagged releases refuse to
+# build without them, so a release is never signed with a throwaway key.
 name: Android
 on:
   push:
@@ -56,10 +55,22 @@ jobs:
 
       - name: Set up release signing
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        if: env.KEYSTORE_B64 != ''
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          if [ -z "$KEYSTORE_B64" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              echo "::error::KEYSTORE_BASE64 secret missing; refusing to publish a release with a throwaway key"
+              exit 1
+            fi
+            echo "::warning::No signing secrets (fork or PR from a fork): test build uses a debug key"
+            exit 0
+          fi
+          # Phones can add line breaks or spaces when pasting; base64 doesn't use them.
+          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null \
+            || { echo "::error::Keystore invalid: re-paste KEYSTORE_BASE64, or check KEYSTORE_PASSWORD / KEY_ALIAS"; exit 1; }
           echo "TARTARUS_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
@@ -67,9 +78,9 @@ jobs:
       - name: Build APKs
         working-directory: android
         env:
-          TARTARUS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          TARTARUS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          TARTARUS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TARTARUS_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TARTARUS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          TARTARUS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             sed -i "s/^versionName=.*/versionName=${GITHUB_REF_NAME#v}/" version.properties
