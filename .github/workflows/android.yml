@@ -7,6 +7,9 @@ name: Android
 on:
   push:
     tags: ['v*']
+  # Pull requests that touch the app build a test APK (artifact only, no release).
+  pull_request:
+    paths: ['android/**', 'core/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -75,10 +78,11 @@ jobs:
 
       - name: Collect APKs
         run: |
+          VERSION=$(grep '^versionName=' android/version.properties | cut -d= -f2)
           mkdir dist
           for f in android/app/build/outputs/apk/release/*.apk; do
             abi=$(basename "$f" .apk | sed -E 's/^app-(.*)-release(-unsigned)?$/\1/')
-            cp "$f" "dist/tartarus-${GITHUB_REF_NAME}-${abi}.apk"
+            cp "$f" "dist/tartarus-${VERSION}-${abi}.apk"
           done
           cp out/report.md dist/filter-report.md
           (cd dist && sha256sum *.apk > SHA256SUMS)
