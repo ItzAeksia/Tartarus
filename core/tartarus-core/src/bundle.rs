@@ -278,8 +278,13 @@ mod tests {
     #[test]
     fn empty_bundle_from_android_fallback() {
         // Mirrors EMPTY_BUNDLE in android/.../data/Engine.kt.
-        let raw = [b'T', b'R', b'T', b'B', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        assert_eq!(Bundle::decode(&raw, false, None).unwrap(), Bundle::default());
+        let raw = [
+            b'T', b'R', b'T', b'B', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(
+            Bundle::decode(&raw, false, None).unwrap(),
+            Bundle::default()
+        );
     }
 
     #[test]
