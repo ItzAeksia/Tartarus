@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -57,11 +58,11 @@ jobs:
           cp out/tartarus.bundle out/tartarus.bundle.sha256 out/report.md site/
           printf '<!doctype html><title>Tartarus filters</title><p>Signed filter bundle for <a href="https://github.com/ItzAeksia/Tartarus">Tartarus</a>, rebuilt every 6 hours. The app downloads it automatically. <a href="report.md">Latest build report</a>.</p>\n' > site/index.html
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         if: hashFiles('out/tartarus.bundle') != ''
         with:
           path: site
 
       - id: deploy
         if: hashFiles('out/tartarus.bundle') != ''
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
