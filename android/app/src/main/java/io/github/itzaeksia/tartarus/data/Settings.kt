@@ -15,6 +15,9 @@ val UPSTREAMS = listOf(
     Upstream("google", "Google", listOf("8.8.8.8", "8.8.4.4")),
 )
 
+const val FW_WIFI = 1
+const val FW_MOBILE = 2
+
 /** Every user setting, stored on the device only. */
 class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -92,6 +95,30 @@ class Settings(context: Context) {
             d = d.substring(dot + 1)
         }
     }
+
+    /**
+     * Per-app firewall, stored as "package|flags" where flags is
+     * [FW_WIFI] and/or [FW_MOBILE]: the networks the app is cut off from.
+     */
+    var firewall: Map<String, Int>
+        get() = prefs.getStringSet("firewall", emptySet())!!.mapNotNull { e ->
+            val i = e.lastIndexOf('|')
+            if (i <= 0) null else e.substring(0, i) to (e.substring(i + 1).toIntOrNull() ?: 0)
+        }.filter { it.second != 0 }.toMap()
+        set(v) = edit { putStringSet("firewall", v.filterValues { it != 0 }.map { "${it.key}|${it.value}" }.toSet()) }
+
+    fun setFirewall(pkg: String, flags: Int) {
+        firewall = firewall.toMutableMap().apply { if (flags == 0) remove(pkg) else put(pkg, flags) }
+    }
+
+    /** WireGuard config text for routing through the user's own VPN. */
+    var wgConfig: String
+        get() = prefs.getString("wg_config", "") ?: ""
+        set(v) = edit { putString("wg_config", v) }
+
+    var wgEnabled: Boolean
+        get() = prefs.getBoolean("wg_enabled", false)
+        set(v) = edit { putBoolean("wg_enabled", v) }
 
     var bundleSha: String
         get() = prefs.getString("bundle_sha", "") ?: ""

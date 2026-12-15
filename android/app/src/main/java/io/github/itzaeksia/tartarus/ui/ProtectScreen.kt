@@ -76,6 +76,19 @@ fun ProtectScreen(app: TartarusApp, modifier: Modifier, onStart: () -> Unit) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(if (running) R.string.status_on_detail else R.string.status_off_detail))
+                if (running) {
+                    val mode by TartarusVpnService.modeState.collectAsState()
+                    Text(
+                        stringResource(
+                            when (mode) {
+                                TartarusVpnService.MODE_WG -> R.string.mode_wg
+                                TartarusVpnService.MODE_FIREWALL -> R.string.mode_firewall
+                                else -> R.string.mode_dns
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
                 if (running) {
                     OutlinedButton(onClick = { TartarusVpnService.stop(context) }) { Text(stringResource(R.string.turn_off)) }

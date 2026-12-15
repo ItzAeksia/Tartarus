@@ -124,6 +124,47 @@ pub fn build_reply(query: &UdpPacket<'_>, payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Builds a UDP packet from `src` to `dst`. Both must be the same IP family.
+pub fn build_udp(
+    src: std::net::SocketAddr,
+    dst: std::net::SocketAddr,
+    payload: &[u8],
+) -> Option<Vec<u8>> {
+    use std::net::IpAddr;
+    let (s, d): (Vec<u8>, Vec<u8>) = match (src.ip(), dst.ip()) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => (a.octets().to_vec(), b.octets().to_vec()),
+        (IpAddr::V6(a), IpAddr::V6(b)) => (a.octets().to_vec(), b.octets().to_vec()),
+        _ => return None,
+    };
+    let version = if src.is_ipv4() { 4 } else { 6 };
+    // build_reply swaps direction, so describe the packet as if it came from dst.
+    let fake = UdpPacket {
+        version,
+        src: &d,
+        dst: &s,
+        src_port: dst.port(),
+        dst_port: src.port(),
+        payload,
+    };
+    Some(build_reply(&fake, payload))
+}
+
+/// Source and destination of a UDP packet as socket addresses.
+pub fn endpoints(p: &UdpPacket<'_>) -> Option<(std::net::SocketAddr, std::net::SocketAddr)> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    let ip = |b: &[u8]| -> Option<IpAddr> {
+        match b.len() {
+            4 => Some(IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(b).ok()?))),
+            16 => Some(IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(b).ok()?))),
+            _ => None,
+        }
+    };
+    Some((
+        SocketAddr::new(ip(p.src)?, p.src_port),
+        SocketAddr::new(ip(p.dst)?, p.dst_port),
+    ))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -181,6 +222,16 @@ pub(crate) mod tests {
         assert_eq!(p.src, &a);
         assert_eq!(p.dst_port, 53);
         assert_eq!(p.payload, b"query");
+    }
+
+    #[test]
+    fn builds_outgoing_udp() {
+        let src: std::net::SocketAddr = "10.2.0.2:61000".parse().unwrap();
+        let dst: std::net::SocketAddr = "10.2.0.1:53".parse().unwrap();
+        let pkt = build_udp(src, dst, b"q").unwrap();
+        let p = parse_udp(&pkt).unwrap();
+        assert_eq!(endpoints(&p), Some((src, dst)));
+        assert!(build_udp(src, "[::1]:53".parse().unwrap(), b"q").is_none());
     }
 
     #[test]

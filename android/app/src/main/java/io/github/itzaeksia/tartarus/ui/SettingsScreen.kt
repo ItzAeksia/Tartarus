@@ -1,7 +1,10 @@
 package io.github.itzaeksia.tartarus.ui
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import io.github.itzaeksia.tartarus.BuildConfig
 import io.github.itzaeksia.tartarus.R
 import io.github.itzaeksia.tartarus.TartarusApp
+import io.github.itzaeksia.tartarus.core.WgInfo
 import io.github.itzaeksia.tartarus.data.UPSTREAMS
 import io.github.itzaeksia.tartarus.update.FilterUpdateWorker
 import io.github.itzaeksia.tartarus.vpn.TartarusVpnService
@@ -76,6 +80,9 @@ fun SettingsScreen(app: TartarusApp, modifier: Modifier) {
                 Text(stringResource(R.string.save))
             }
         }
+
+        HorizontalDivider()
+        WireGuardSection(app)
 
         HorizontalDivider()
         Section(stringResource(R.string.filter_updates))
@@ -152,4 +159,64 @@ private fun RulesEditor(label: String, rules: Set<String>, onSave: (Set<String>)
     OutlinedButton(onClick = {
         onSave(text.lines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet())
     }) { Text(stringResource(R.string.save)) }
+}
+
+/** Route traffic through the user's own VPN (any provider with WireGuard configs). */
+@Composable
+private fun WireGuardSection(app: TartarusApp) {
+    val context = LocalContext.current
+    val v by app.settings.version.collectAsState()
+    val s = app.settings
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun save(text: String) {
+        val info = WgInfo.parse(text)
+        if (!info.ok) {
+            error = info.error
+            return
+        }
+        error = null
+        s.wgConfig = text
+        s.wgEnabled = true
+        TartarusVpnService.reload(context)
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val text = try {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            } catch (_: Exception) {
+                null
+            }
+            if (text == null) error = context.getString(R.string.wg_read_failed) else save(text)
+        }
+    }
+
+    Section(stringResource(R.string.wg_title))
+    Text(stringResource(R.string.wg_hint), style = MaterialTheme.typography.bodySmall)
+    val conf = v.let { s.wgConfig }
+    if (conf.isBlank()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picker.launch("*/*") }) { Text(stringResource(R.string.wg_import)) }
+            OutlinedButton(onClick = {
+                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                save(text)
+            }) { Text(stringResource(R.string.wg_paste)) }
+        }
+    } else {
+        val info = remember(conf) { WgInfo.parse(conf) }
+        Text(stringResource(R.string.wg_server, "${info.host}:${info.port}"), style = MaterialTheme.typography.bodyMedium)
+        ToggleRow(stringResource(R.string.wg_enable), v.let { s.wgEnabled }) {
+            s.wgEnabled = it
+            TartarusVpnService.reload(context)
+        }
+        Text(stringResource(R.string.wg_one_vpn), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = {
+            s.wgConfig = ""
+            s.wgEnabled = false
+            TartarusVpnService.reload(context)
+        }) { Text(stringResource(R.string.remove)) }
+    }
+    error?.let { Text(stringResource(R.string.wg_invalid, it), color = MaterialTheme.colorScheme.error) }
 }

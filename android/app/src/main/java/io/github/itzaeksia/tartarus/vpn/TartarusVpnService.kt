@@ -1,6 +1,7 @@
 package io.github.itzaeksia.tartarus.vpn
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -12,125 +13,168 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.system.OsConstants
 import android.util.Log
 import io.github.itzaeksia.tartarus.R
 import io.github.itzaeksia.tartarus.TartarusApp
-import io.github.itzaeksia.tartarus.core.InboundResult
 import io.github.itzaeksia.tartarus.core.Native
-import io.github.itzaeksia.tartarus.core.OutboundResult
+import io.github.itzaeksia.tartarus.core.TunnelCallbacks
 import io.github.itzaeksia.tartarus.core.Verdict
+import io.github.itzaeksia.tartarus.core.WgInfo
 import io.github.itzaeksia.tartarus.data.LookupEvent
 import io.github.itzaeksia.tartarus.ui.MainActivity
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.util.concurrent.ExecutorService
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * L1 DNS filtering through a local VPN.
+ * The local VPN. Packets are handled by the Rust tunnel (core/tartarus-tunnel)
+ * in one of three modes:
  *
- * Only our virtual DNS server addresses are routed into the tun device, so
- * all other traffic goes straight to the network untouched. Each DNS query is
- * checked by the Rust core; blocked lookups get an instant null answer, and
- * the rest are forwarded to the upstream resolver through a protected socket.
- * Upstream answers are checked again for CNAME cloaking before they go back.
+ * - DNS only (default): only our virtual DNS server is routed in, so lookups
+ *   are filtered and all other traffic goes straight to the network.
+ * - Firewall: when any app is blocked from Wi-Fi or mobile data, all traffic
+ *   is routed in so those apps can be cut off. Android 10+.
+ * - WireGuard: everything is filtered, then sent through the user's own VPN.
  */
 class TartarusVpnService : VpnService() {
     private val app get() = application as TartarusApp
+    private val worker = Executors.newSingleThreadExecutor()
 
-    @Volatile private var tun: ParcelFileDescriptor? = null
-    @Volatile private var running = false
-    @Volatile private var captivePortal = false
-    private var reader: Thread? = null
-    private var workers: ExecutorService? = null
-    private var output: FileOutputStream? = null
+    @Volatile private var tunnel = 0L
+    @Volatile private var mode = MODE_DNS
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var lastNotified = 0L
+    private val networks = ConcurrentHashMap<Network, NetworkCapabilities>()
+    private val uidPackages = ConcurrentHashMap<Int, String>()
+    @Volatile private var lastNotified = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
                 app.settings.enabled = false
-                shutdown()
+                worker.execute { shutdown() }
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_RELOAD -> if (running) {
-                restartTunnel()
+            ACTION_FIREWALL -> {
+                worker.execute { firewallChanged() }
                 return START_STICKY
             }
         }
-        // A null intent means the system restarted us (or always-on VPN started us).
+        // ACTION_START, ACTION_RELOAD, or a restart by the system / always-on VPN.
         startForegroundCompat()
-        if (!running) start()
+        worker.execute {
+            shutdown()
+            start()
+        }
         return START_STICKY
     }
 
     override fun onRevoke() {
         // Another VPN took over, or the user revoked permission.
         app.settings.enabled = false
-        shutdown()
+        worker.execute { shutdown() }
+        notifyPaused()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        shutdown()
+        worker.execute { shutdown() }
+        worker.shutdown()
         super.onDestroy()
     }
 
+    // ------------------------------------------------------------ tunnel setup
+
     private fun start() {
+        val settings = app.settings
+        val engine = app.engine.handle()
+        var wgConf = ""
+        var wgEndpoint = ""
+        var wg: WgInfo? = null
+        mode = when {
+            settings.wgEnabled && settings.wgConfig.isNotBlank() -> MODE_WG
+            settings.firewall.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> MODE_FIREWALL
+            else -> MODE_DNS
+        }
+        if (mode == MODE_WG) {
+            wg = WgInfo.parse(settings.wgConfig)
+            val endpoint = wg.takeIf { it.ok }?.let { resolve(it.host, it.port) }
+            if (endpoint == null) {
+                Log.w(TAG, "WireGuard config unusable (${wg.error ?: "endpoint not found"}); filtering without it")
+                notifyError(getString(R.string.wg_failed, wg.error ?: getString(R.string.wg_endpoint_unreachable)))
+                mode = if (settings.firewall.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MODE_FIREWALL else MODE_DNS
+                wg = null
+            } else {
+                wgConf = settings.wgConfig
+                wgEndpoint = endpoint
+            }
+        }
+
         val pfd = try {
-            buildTunnel()
+            buildTunnel(wg)
         } catch (e: Exception) {
             Log.e(TAG, "Couldn't establish the VPN", e)
             null
         }
         if (pfd == null) {
-            // prepare() wasn't granted, or another app holds always-on VPN.
             _running.value = false
             stopSelf()
             return
         }
-        app.engine.handle() // load the bundle before the first packet
-        tun = pfd
-        output = FileOutputStream(pfd.fileDescriptor)
-        workers = Executors.newFixedThreadPool(WORKERS)
-        running = true
+        val upstreams = settings.upstreamServers.joinToString(",")
+        val handle = Native.tunnelStart(engine, pfd.detachFd(), mode, upstreams, wgConf, wgEndpoint, callbacks)
+        if (handle == 0L) {
+            Log.e(TAG, "Tunnel failed to start")
+            _running.value = false
+            stopSelf()
+            return
+        }
+        tunnel = handle
         _running.value = true
+        _mode.value = mode
+        pushFirewall()
         watchNetwork()
-        reader = Thread({ readLoop(pfd) }, "tartarus-tun").also { it.start() }
     }
 
-    private fun restartTunnel() {
-        shutdown()
-        startForegroundCompat()
-        start()
+    private fun resolve(host: String, port: Int): String? = try {
+        val ip = InetAddress.getAllByName(host).let { all -> all.firstOrNull { it !is Inet6Address } ?: all.first() }
+        if (ip is Inet6Address) "[${ip.hostAddress?.substringBefore('%')}]:$port" else "${ip.hostAddress}:$port"
+    } catch (e: Exception) {
+        null
     }
 
-    private fun buildTunnel(): ParcelFileDescriptor? {
+    private fun buildTunnel(wg: WgInfo?): android.os.ParcelFileDescriptor? {
         val b = Builder()
             .setSession(getString(R.string.app_name))
-            .addAddress(TUN_V4, 24)
-            .addDnsServer(DNS_V4)
-            .addRoute(DNS_V4, 32)
-            .addAddress(TUN_V6, 64)
-            .addDnsServer(DNS_V6)
-            .addRoute(DNS_V6, 128)
-            .setBlocking(true)
-            .setMtu(1500)
             .setConfigureIntent(
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
             )
+        if (wg != null) {
+            var hasV6 = false
+            for ((ip, len) in wg.addresses) {
+                b.addAddress(ip, len)
+                if (ip.contains(':')) hasV6 = true
+            }
+            // A private IPv6 address lets IPv6 traffic enter the tunnel even if
+            // the provider has none, so it can't leak around the VPN.
+            if (!hasV6) b.addAddress(TUN_V6, 64)
+            for ((ip, len) in wg.routes) b.addRoute(ip, len)
+            b.setMtu(if (wg.mtu > 0) wg.mtu else WG_MTU)
+        } else {
+            b.addAddress(TUN_V4, 24).addAddress(TUN_V6, 64).setMtu(1500)
+            if (mode == MODE_FIREWALL) {
+                b.addRoute("0.0.0.0", 0).addRoute("::", 0)
+            }
+        }
+        b.addDnsServer(DNS_V4).addRoute(DNS_V4, 32)
+        b.addDnsServer(DNS_V6).addRoute(DNS_V6, 128)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
         for (pkg in app.settings.excludedApps) {
             try {
@@ -141,131 +185,63 @@ class TartarusVpnService : VpnService() {
         return b.establish()
     }
 
-    private fun readLoop(pfd: ParcelFileDescriptor) {
-        val input = FileInputStream(pfd.fileDescriptor)
-        val buf = ByteArray(32767)
-        while (running) {
-            val n = try {
-                input.read(buf)
-            } catch (e: IOException) {
-                if (running) Log.w(TAG, "tun read failed", e)
-                break
-            }
-            if (n <= 0) continue
-            val packet = buf.copyOf(n)
+    private fun shutdown() {
+        networkCallback?.let {
             try {
-                workers?.execute { handle(packet) }
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
             } catch (_: Exception) {
-                break // executor shut down
             }
+        }
+        networkCallback = null
+        networks.clear()
+        val h = tunnel
+        tunnel = 0L
+        if (h != 0L) Native.tunnelStop(h)
+        _running.value = false
+        app.stats.save()
+    }
+
+    // ------------------------------------------------------------ firewall
+
+    private fun firewallChanged() {
+        val wantsFirewall = app.settings.firewall.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val needsRestart = mode != MODE_WG && wantsFirewall != (mode == MODE_FIREWALL)
+        if (needsRestart && tunnel != 0L) {
+            shutdown()
+            start()
+        } else {
+            pushFirewall()
         }
     }
 
-    private fun handle(packet: ByteArray) {
-        val handle = app.engine.handle()
-        val raw = Native.inbound(handle, packet, packet.size) ?: return
-        val result = InboundResult.decode(raw) ?: return
-        when (result) {
-            is InboundResult.Blocked -> {
-                if (captivePortal) {
-                    forward(packet, result, filter = false, pkg = null)
-                    return
-                }
-                val pkg = ownerOf(packet)
-                if (pkg != null && app.settings.isAllowedForApp(pkg, result.name)) {
-                    forward(packet, result, filter = false, pkg = pkg, appException = true, verdict = result.verdict)
-                } else {
-                    write(result.reply)
-                    record(LookupEvent(System.currentTimeMillis(), result.name, result.verdict, pkg))
-                }
-            }
-            is InboundResult.Forward -> forward(packet, result, filter = !captivePortal, pkg = null)
-        }
-    }
-
-    private fun forward(
-        packet: ByteArray,
-        query: InboundResult,
-        filter: Boolean,
-        pkg: String?,
-        appException: Boolean = false,
-        verdict: Verdict = Verdict.PASS,
-    ) {
-        val answer = ByteArray(4096)
-        for (server in app.settings.upstreamServers) {
+    private fun pushFirewall() {
+        val h = tunnel
+        if (h == 0L) return
+        val rules = app.settings.firewall.mapNotNull { (pkg, flags) ->
             try {
-                DatagramSocket().use { socket ->
-                    protect(socket)
-                    socket.soTimeout = UPSTREAM_TIMEOUT_MS
-                    val addr = InetSocketAddress(InetAddress.getByName(server), 53)
-                    socket.send(DatagramPacket(query.dns, query.dns.size, addr))
-                    val reply = DatagramPacket(answer, answer.size)
-                    socket.receive(reply)
-                    val len = reply.length
-                    if (filter) {
-                        val raw = Native.outbound(app.engine.handle(), packet, answer, len) ?: return
-                        val out = OutboundResult.decode(raw)
-                        write(out.packet)
-                        val owner = if (out.cloakedBy != null) ownerOf(packet) else pkg
-                        record(LookupEvent(System.currentTimeMillis(), query.name, verdict, owner, out.cloakedBy))
-                    } else {
-                        Native.wrap(packet, answer, len)?.let { write(it) }
-                        record(LookupEvent(System.currentTimeMillis(), query.name, verdict, pkg, appException = appException))
-                    }
-                }
-                return
-            } catch (e: IOException) {
-                Log.d(TAG, "upstream $server failed for ${query.name}: ${e.message}")
+                packageManager.getApplicationInfo(pkg, 0).uid to flags
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
             }
         }
+        Native.tunnelSetFirewall(h, rules.map { it.first }.toIntArray(), rules.map { it.second }.toIntArray())
     }
 
-    /** Which app made this lookup (Android 10+). */
-    private fun ownerOf(packet: ByteArray): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val ends = PacketInfo.endpoints(packet) ?: return null
-        return try {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            val uid = cm.getConnectionOwnerUid(OsConstants.IPPROTO_UDP, ends.first, ends.second)
-            if (uid < 0) null else packageManager.getPackagesForUid(uid)?.firstOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun write(packet: ByteArray) {
-        val out = output ?: return
-        synchronized(out) {
-            try {
-                out.write(packet)
-            } catch (e: IOException) {
-                if (running) Log.w(TAG, "tun write failed", e)
-            }
-        }
-    }
-
-    private fun record(e: LookupEvent) {
-        app.stats.record(e)
-        val now = System.currentTimeMillis()
-        if (e.blocked && now - lastNotified > 15_000) {
-            lastNotified = now
-            getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
-        }
-    }
-
-    /** Pauses filtering while the underlying network is behind a login page. */
+    /** Tracks the real network: Wi-Fi vs mobile data for the firewall, and login pages. */
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                captivePortal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                networks[network] = caps
+                pushNetwork()
             }
 
             override fun onLost(network: Network) {
-                captivePortal = false
+                networks.remove(network)
+                pushNetwork()
             }
         }
-        // The default request excludes VPNs, so this watches the real network.
+        // A plain request excludes VPNs, so this sees the real networks only.
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         try {
             cm.registerNetworkCallback(request, cb)
@@ -275,40 +251,76 @@ class TartarusVpnService : VpnService() {
         }
     }
 
-    private fun shutdown() {
-        running = false
-        _running.value = false
-        networkCallback?.let {
-            try {
-                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
+    private fun pushNetwork() {
+        val h = tunnel
+        if (h == 0L) return
+        val all = networks.values
+        // Android prefers Wi-Fi whenever it's connected.
+        val net = when {
+            all.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } -> 1
+            all.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } -> 2
+            else -> 0
+        }
+        Native.tunnelSetNetwork(h, net)
+        Native.tunnelSetCaptive(h, all.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) })
+    }
+
+    // ------------------------------------------------------------ callbacks from Rust
+
+    private fun packageOf(uid: Int): String? {
+        if (uid < 0) return null
+        uidPackages[uid]?.let { return it }
+        val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: return null
+        uidPackages[uid] = pkg
+        return pkg
+    }
+
+    private val callbacks = object : TunnelCallbacks {
+        override fun protect(fd: Int): Boolean = this@TartarusVpnService.protect(fd)
+
+        override fun ownerUid(tcp: Boolean, srcIp: ByteArray, srcPort: Int, dstIp: ByteArray, dstPort: Int): Int {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return -1
+            return try {
+                getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
+                    if (tcp) OsConstants.IPPROTO_TCP else OsConstants.IPPROTO_UDP,
+                    InetSocketAddress(InetAddress.getByAddress(srcIp), srcPort),
+                    InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort),
+                )
             } catch (_: Exception) {
+                -1
             }
         }
-        networkCallback = null
-        workers?.shutdownNow()
-        workers?.awaitTermination(1, TimeUnit.SECONDS)
-        workers = null
-        try {
-            tun?.close()
-        } catch (_: IOException) {
+
+        override fun allowBlocked(uid: Int, domain: String): Boolean {
+            if (uid < 0) return false
+            val pkgs = packageManager.getPackagesForUid(uid) ?: return false
+            return pkgs.any { app.settings.isAllowedForApp(it, domain) }
         }
-        tun = null
-        output = null
-        reader?.interrupt()
-        reader = null
-        app.stats.save()
+
+        override fun onLookup(name: String, verdict: Int, uid: Int, cloakedBy: String?, appException: Boolean) {
+            val e = LookupEvent(System.currentTimeMillis(), name, Verdict.of(verdict), packageOf(uid), cloakedBy, appException)
+            app.stats.record(e)
+            val now = System.currentTimeMillis()
+            if (e.blocked && now - lastNotified > 15_000) {
+                lastNotified = now
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+            }
+        }
     }
+
+    // ------------------------------------------------------------ notifications
 
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, TartarusVpnService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
-        val stats = app.stats
+        val text = getString(R.string.notif_text, app.stats.todayBlocked) +
+            if (mode == MODE_WG) " · " + getString(R.string.notif_via_vpn) else ""
         return Notification.Builder(this, TartarusApp.CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_shield)
             .setContentTitle(getString(R.string.notif_title))
-            .setContentText(getString(R.string.notif_text, stats.todayBlocked))
+            .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -316,7 +328,38 @@ class TartarusVpnService : VpnService() {
             .build()
     }
 
+    /** Tells the user another VPN took over, with a one-tap way back. */
+    private fun notifyPaused() {
+        val resume = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_RESUME, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = Notification.Builder(this, TartarusApp.CHANNEL_STATUS)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle(getString(R.string.paused_title))
+            .setContentText(getString(R.string.paused_text))
+            .setStyle(Notification.BigTextStyle().bigText(getString(R.string.paused_text)))
+            .setContentIntent(resume)
+            .setAutoCancel(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.resume), resume).build())
+            .build()
+        getSystemService(NotificationManager::class.java).notify(PAUSED_ID, n)
+    }
+
+    private fun notifyError(text: String) {
+        val n = Notification.Builder(this, TartarusApp.CHANNEL_STATUS)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(ERROR_ID, n)
+    }
+
     private fun startForegroundCompat() {
+        getSystemService(NotificationManager::class.java).cancel(PAUSED_ID)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -329,9 +372,15 @@ class TartarusVpnService : VpnService() {
         const val ACTION_START = "io.github.itzaeksia.tartarus.START"
         const val ACTION_STOP = "io.github.itzaeksia.tartarus.STOP"
         const val ACTION_RELOAD = "io.github.itzaeksia.tartarus.RELOAD"
+        const val ACTION_FIREWALL = "io.github.itzaeksia.tartarus.FIREWALL"
         private const val NOTIFICATION_ID = 1
-        private const val WORKERS = 8
-        private const val UPSTREAM_TIMEOUT_MS = 4000
+        private const val PAUSED_ID = 2
+        private const val ERROR_ID = 3
+        private const val WG_MTU = 1280
+
+        const val MODE_DNS = 0
+        const val MODE_FIREWALL = 1
+        const val MODE_WG = 2
 
         const val TUN_V4 = "10.111.222.1"
         const val DNS_V4 = "10.111.222.53"
@@ -341,6 +390,9 @@ class TartarusVpnService : VpnService() {
         private val _running = MutableStateFlow(false)
         val runningState: StateFlow<Boolean> = _running
 
+        private val _mode = MutableStateFlow(MODE_DNS)
+        val modeState: StateFlow<Int> = _mode
+
         fun start(context: Context) {
             context.startForegroundService(Intent(context, TartarusVpnService::class.java).setAction(ACTION_START))
         }
@@ -349,10 +401,17 @@ class TartarusVpnService : VpnService() {
             context.startService(Intent(context, TartarusVpnService::class.java).setAction(ACTION_STOP))
         }
 
-        /** Re-creates the tunnel, e.g. after the excluded-app list changes. */
+        /** Re-creates the tunnel, e.g. after excluded apps or the upstream change. */
         fun reload(context: Context) {
             if (_running.value) {
                 context.startService(Intent(context, TartarusVpnService::class.java).setAction(ACTION_RELOAD))
+            }
+        }
+
+        /** Applies firewall changes, switching mode if needed. */
+        fun firewallChanged(context: Context) {
+            if (_running.value) {
+                context.startService(Intent(context, TartarusVpnService::class.java).setAction(ACTION_FIREWALL))
             }
         }
     }

@@ -7,6 +7,10 @@
 | [ed25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) | Filter bundle signatures | BSD-3-Clause |
 | [url](https://github.com/servo/rust-url) | Link cleaning | MIT / Apache-2.0 |
 | [jni](https://github.com/jni-rs/jni-rs) | Android bindings | MIT / Apache-2.0 |
+| [ipstack](https://github.com/narrowlink/ipstack) | Userspace TCP/IP stack for the firewall | Apache-2.0 |
+| [BoringTun](https://github.com/cloudflare/boringtun) | WireGuard pass-through | BSD-3-Clause |
+| [Tokio](https://tokio.rs/) | Async runtime | MIT |
+| [etherparse](https://github.com/JulianSchmid/etherparse) | Packet building | MIT / Apache-2.0 |
 | AndroidX, Jetpack Compose | Android UI | Apache-2.0 |
 
 ## Filter lists

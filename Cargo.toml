@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/tartarus-core", "core/tartarus-cli", "core/tartarus-jni"]
+members = ["core/tartarus-core", "core/tartarus-cli", "core/tartarus-jni", "core/tartarus-tunnel"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,25 +1,47 @@
 package io.github.itzaeksia.tartarus.core
 
-import java.nio.ByteBuffer
-
 /** JNI bridge to the Rust core (core/tartarus-jni). */
 object Native {
     init {
         System.loadLibrary("tartarus")
     }
 
+    // Filter engine
     @JvmStatic external fun loadBundle(data: ByteArray, verify: Boolean): Long
-    @JvmStatic external fun free(handle: Long)
     @JvmStatic external fun replaceBundle(handle: Long, data: ByteArray, verify: Boolean): Boolean
     @JvmStatic external fun verifyBundle(data: ByteArray): Boolean
     @JvmStatic external fun setStrict(handle: Long, strict: Boolean)
     @JvmStatic external fun setUserRules(handle: Long, allow: String, block: String)
     @JvmStatic external fun check(handle: Long, domain: String): Int
     @JvmStatic external fun bundleInfo(handle: Long): LongArray
-    @JvmStatic external fun inbound(handle: Long, packet: ByteArray, len: Int): ByteArray?
-    @JvmStatic external fun outbound(handle: Long, query: ByteArray, answer: ByteArray, len: Int): ByteArray?
-    @JvmStatic external fun wrap(query: ByteArray, answer: ByteArray, len: Int): ByteArray?
     @JvmStatic external fun cleanUrl(url: String): String
+
+    /** Parses a WireGuard config into key=value lines (see [WgInfo]). */
+    @JvmStatic external fun wgParse(conf: String): String
+
+    // Packet engine. Mode: 0 DNS only, 1 firewall (all traffic), 2 WireGuard.
+    @JvmStatic external fun tunnelStart(
+        engine: Long,
+        fd: Int,
+        mode: Int,
+        upstreams: String,
+        wgConf: String,
+        wgEndpoint: String,
+        callbacks: TunnelCallbacks,
+    ): Long
+    @JvmStatic external fun tunnelStop(handle: Long)
+    @JvmStatic external fun tunnelSetUpstreams(handle: Long, upstreams: String)
+    @JvmStatic external fun tunnelSetFirewall(handle: Long, uids: IntArray, flags: IntArray)
+    @JvmStatic external fun tunnelSetNetwork(handle: Long, network: Int)
+    @JvmStatic external fun tunnelSetCaptive(handle: Long, captive: Boolean)
+}
+
+/** Called from the Rust tunnel's threads. Method names and signatures are looked up by JNI. */
+interface TunnelCallbacks {
+    fun protect(fd: Int): Boolean
+    fun ownerUid(tcp: Boolean, srcIp: ByteArray, srcPort: Int, dstIp: ByteArray, dstPort: Int): Int
+    fun allowBlocked(uid: Int, domain: String): Boolean
+    fun onLookup(name: String, verdict: Int, uid: Int, cloakedBy: String?, appException: Boolean)
 }
 
 enum class Verdict(val blocked: Boolean) {
@@ -30,48 +52,44 @@ enum class Verdict(val blocked: Boolean) {
     }
 }
 
-/** Decoded result of [Native.inbound]. */
-sealed class InboundResult {
-    abstract val name: String
-    abstract val dns: ByteArray
-
-    class Blocked(override val name: String, val verdict: Verdict, override val dns: ByteArray, val reply: ByteArray) :
-        InboundResult()
-
-    class Forward(override val name: String, override val dns: ByteArray) : InboundResult()
+/** A parsed WireGuard config, or the reason it couldn't be read. */
+class WgInfo private constructor(
+    val error: String?,
+    val host: String,
+    val port: Int,
+    val mtu: Int,
+    val addresses: List<Pair<String, Int>>,
+    val routes: List<Pair<String, Int>>,
+) {
+    val ok: Boolean get() = error == null
 
     companion object {
-        fun decode(raw: ByteArray): InboundResult? {
-            val buf = ByteBuffer.wrap(raw)
-            val kind = buf.get().toInt()
-            val verdict = Verdict.of(buf.get().toInt())
-            val name = readString(buf)
-            val dnsLen = buf.short.toInt() and 0xFFFF
-            val dns = ByteArray(dnsLen).also { buf.get(it) }
-            return when (kind) {
-                1 -> Blocked(name, verdict, dns, ByteArray(buf.remaining()).also { buf.get(it) })
-                2 -> Forward(name, dns)
-                else -> null
+        fun parse(conf: String): WgInfo {
+            var error: String? = null
+            var host = ""
+            var port = 0
+            var mtu = 0
+            val addresses = mutableListOf<Pair<String, Int>>()
+            val routes = mutableListOf<Pair<String, Int>>()
+            for (line in Native.wgParse(conf).lines()) {
+                val i = line.indexOf('=')
+                if (i < 0) continue
+                val k = line.substring(0, i)
+                val v = line.substring(i + 1)
+                fun cidr(): Pair<String, Int>? {
+                    val s = v.lastIndexOf('/')
+                    return if (s < 0) null else v.substring(0, s) to (v.substring(s + 1).toIntOrNull() ?: return null)
+                }
+                when (k) {
+                    "error" -> error = v
+                    "host" -> host = v
+                    "port" -> port = v.toIntOrNull() ?: 0
+                    "mtu" -> mtu = v.toIntOrNull() ?: 0
+                    "address" -> cidr()?.let { addresses += it }
+                    "route" -> cidr()?.let { routes += it }
+                }
             }
+            return WgInfo(error, host, port, mtu, addresses, routes)
         }
     }
-}
-
-/** Decoded result of [Native.outbound]. */
-class OutboundResult(val cloakedBy: String?, val packet: ByteArray) {
-    companion object {
-        fun decode(raw: ByteArray): OutboundResult {
-            val buf = ByteBuffer.wrap(raw)
-            val cloaked = buf.get().toInt() == 1
-            val name = readString(buf)
-            val packet = ByteArray(buf.remaining()).also { buf.get(it) }
-            return OutboundResult(if (cloaked) name else null, packet)
-        }
-    }
-}
-
-private fun readString(buf: ByteBuffer): String {
-    val len = buf.short.toInt() and 0xFFFF
-    val bytes = ByteArray(len).also { buf.get(it) }
-    return String(bytes, Charsets.UTF_8)
 }

@@ -2,6 +2,7 @@ package io.github.itzaeksia.tartarus.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
@@ -29,6 +30,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,10 +48,23 @@ import io.github.itzaeksia.tartarus.TartarusApp
 import io.github.itzaeksia.tartarus.vpn.TartarusVpnService
 
 class MainActivity : ComponentActivity() {
+    /** Set when opened from the "another VPN took over" notification. */
+    private val resume = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { TartarusTheme { MainScreen(application as TartarusApp) } }
+        resume.value = intent?.getBooleanExtra(EXTRA_RESUME, false) == true
+        setContent { TartarusTheme { MainScreen(application as TartarusApp, resume) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_RESUME, false)) resume.value = true
+    }
+
+    companion object {
+        const val EXTRA_RESUME = "resume"
     }
 }
 
@@ -61,7 +78,7 @@ private val TABS = listOf(
 )
 
 @Composable
-private fun MainScreen(app: TartarusApp) {
+private fun MainScreen(app: TartarusApp, resume: MutableState<Boolean>) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -84,6 +101,13 @@ private fun MainScreen(app: TartarusApp) {
         } else {
             app.settings.enabled = true
             TartarusVpnService.start(context)
+        }
+    }
+
+    LaunchedEffect(resume.value) {
+        if (resume.value) {
+            resume.value = false
+            startProtection()
         }
     }
 

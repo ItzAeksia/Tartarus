@@ -81,4 +81,27 @@
 
     <string name="link_cleaned">Clean link copied</string>
     <string name="link_already_clean">Link was already clean; copied</string>
+    <string name="notif_via_vpn">through your VPN</string>
+    <string name="paused_title">Tartarus paused</string>
+    <string name="paused_text">Another VPN took over, so ads aren\'t being blocked in apps. Tartarus Browser still blocks them. Tap to turn Tartarus back on, or route your VPN through Tartarus in Settings to run both.</string>
+    <string name="resume">Turn back on</string>
+    <string name="wg_failed">Couldn\'t connect through your VPN (%s). Blocking ads without it.</string>
+    <string name="wg_endpoint_unreachable">server address not found</string>
+
+    <string name="apps_intro_firewall">Every app is protected by default. Block Wi-Fi or Block data cuts an app off that network completely. Switch protection off only if an app refuses to work while protected.</string>
+    <string name="block_wifi">Block Wi-Fi</string>
+    <string name="block_data">Block data</string>
+
+    <string name="wg_title">Use with your VPN</string>
+    <string name="wg_hint">Android allows one VPN at a time. To use Tartarus with Proton, Mullvad, IVPN, Windscribe or any VPN that gives out WireGuard config files, download a WireGuard config from your provider\'s website and import it here. Tartarus then blocks ads and sends everything on through your VPN.</string>
+    <string name="wg_import">Import config file</string>
+    <string name="wg_paste">Paste config</string>
+    <string name="wg_server">VPN server: %s</string>
+    <string name="wg_enable">Send traffic through this VPN</string>
+    <string name="wg_one_vpn">Keep your VPN provider\'s own app switched off: Tartarus connects to the VPN for you.</string>
+    <string name="wg_invalid">Not a valid WireGuard config: %s</string>
+    <string name="wg_read_failed">Couldn\'t read that file</string>
+    <string name="mode_dns">Mode: DNS filtering</string>
+    <string name="mode_firewall">Mode: DNS filtering + app firewall</string>
+    <string name="mode_wg">Mode: DNS filtering, sent through your VPN</string>
 </resources>

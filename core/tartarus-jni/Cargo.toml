@@ -12,4 +12,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 tartarus-core = { path = "../tartarus-core" }
+tartarus-tunnel = { path = "../tartarus-tunnel" }
 jni = { version = "0.21", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

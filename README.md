@@ -14,7 +14,8 @@ Tartarus blocks ads, trackers and malware across every app on your phone, and sh
 - **Clean links.** Share any link to "Clean link" to strip tracking junk (`utm_`, `fbclid`, `si=`...) and skip redirect wrappers. The browser does this automatically.
 - **Two strengths.** Balanced (default) blocks every ad without breaking apps. Strict adds bigger lists, social widgets and annoyances.
 - **Activity log** showing what was blocked and which app asked. Tap any entry to allow it for that one app, everywhere, or block it.
-- **Per-app control.** Switch protection off for an app that refuses to work.
+- **Per-app firewall** (Android 10+). Cut any app off Wi-Fi, mobile data or both, or switch protection off for an app that refuses to work.
+- **Works with your VPN.** Android allows one VPN at a time, so import a WireGuard config from your provider (Proton, Mullvad, IVPN, Windscribe, AirVPN, your own server...). Tartarus blocks ads, then sends everything on through your VPN, lookups included.
 - **Breakage protection.** Banking, payments, sign-in, app stores, maps and other essential domains are tested before every filter release; a rule that would break one is held back.
 - **Filters update every 6 hours** (you choose 1 to 48), signed so a hijacked mirror can't push rules. Updates check a tiny checksum first, so an unchanged bundle costs almost no data.
 
@@ -24,7 +25,7 @@ Download the APK for your phone from [Releases](https://github.com/ItzAeksia/Tar
 
 ## Things to know
 
-- Android allows one VPN at a time. If you use another VPN, Tartarus can't run alongside it yet (a WireGuard pass-through is planned).
+- Android allows one VPN at a time. If you turn on another VPN app, Tartarus pauses and tells you. To run both, import your VPN's WireGuard config in Settings > Use with your VPN, and keep the provider's own app off.
 - Set **Private DNS** (Settings > Network) to Off or Automatic. A Private DNS hostname makes Android skip Tartarus.
 - Samsung and some other phones kill background apps. Tartarus shows a fix on its home screen; allow it to run unrestricted.
 - DNS blocking can't remove ads that an app serves from its own domain (Instagram, YouTube in the official app). The built-in browser handles those on websites; app-level coverage comes in later phases.
@@ -33,7 +34,7 @@ Download the APK for your phone from [Releases](https://github.com/ItzAeksia/Tar
 
 | Phase | Adds |
 |---|---|
-| 0 (now) | Android app: DNS filtering, CNAME uncloaking, link cleaning, presets, stats, built-in browser |
+| 0 (now) | Android app: DNS filtering, CNAME uncloaking, per-app firewall, WireGuard pass-through, link cleaning, presets, stats, built-in browser |
 | 1 | Our own browser extension (Firefox desktop and Android), stealth against anti-adblock, element picker, logger |
 | 2 | Ad-free video client, YouTube fallbacks, SponsorBlock, podcast player |
 | 3 | On-device ML classifier for ads no list knows yet |
@@ -45,6 +46,7 @@ Download the APK for your phone from [Releases](https://github.com/ItzAeksia/Tar
 ```
 core/tartarus-core   Rust filtering engine (shared by every platform)
 core/tartarus-cli    Filter list compiler and bundle signer
+core/tartarus-tunnel Packet engine: DNS filtering, firewall, WireGuard
 core/tartarus-jni    Android bindings
 android/             Android app (Kotlin, Jetpack Compose, GeckoView)
 filters/             Which lists we use, never-allow and must-resolve rules
