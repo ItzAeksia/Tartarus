@@ -1,0 +1,19 @@
+[package]
+name = "tartarus-tunnel"
+description = "Packet engine for the Tartarus VPN: DNS filtering, per-app firewall, WireGuard pass-through"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+tartarus-core = { path = "../tartarus-core" }
+ipstack = "1.1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+boringtun = { version = "0.7", default-features = false }
+base64 = "0.22"
+libc = "0.2"
+etherparse = "0.21"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }

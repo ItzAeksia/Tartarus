@@ -1,0 +1,184 @@
+# Builds the APKs and publishes a GitHub release for tags like v0.1.0-alpha.1.
+# Release signing uses the repository secrets KEYSTORE_BASE64,
+# KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. Tagged releases refuse to
+# build without them, so a release is never signed with a throwaway key.
+name: Android
+on:
+  push:
+    tags: ['v*']
+  # Pull requests that touch the app build a test APK (artifact only, no release).
+  pull_request:
+    paths: ['android/**', 'core/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the Rust core for Android
+        run: |
+          cargo install cargo-ndk --locked
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o android/app/src/main/jniLibs \
+            build --release -p tartarus-jni
+
+      - name: Compile the built-in filter bundle
+        run: |
+          scripts/fetch-lists.sh lists
+          cargo run --release -p tartarus-cli -- compile filters lists out
+          cp out/tartarus-unsigned.bundle android/app/src/main/assets/tartarus.bundle
+
+      - name: Bundle uBlock Origin for the built-in browser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R gorhill/uBlock --pattern '*.firefox.signed.xpi' -D ubo
+          mkdir -p android/app/src/main/assets/extensions/ublock
+          unzip -q ubo/*.xpi -d android/app/src/main/assets/extensions/ublock
+          ls ubo
+
+      - name: Set up release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          RAW_STORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
+          RAW_KEY_PW: ${{ secrets.KEY_PASSWORD }}
+          RAW_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              echo "::error::KEYSTORE_BASE64 secret missing; refusing to publish a release with a throwaway key"
+              exit 1
+            fi
+            echo "::warning::No signing secrets (fork or PR from a fork): test build uses a debug key"
+            exit 0
+          fi
+          # Pasting on a phone can add spaces or line breaks. None of these
+          # values contain whitespace, so strip it everywhere.
+          trim() { printf '%s' "$1" | tr -d ' \r\n\t'; }
+          STORE_PW=$(trim "$RAW_STORE_PW"); KEY_PW=$(trim "$RAW_KEY_PW"); ALIAS=$(trim "$RAW_ALIAS")
+          echo "::add-mask::$STORE_PW"; echo "::add-mask::$KEY_PW"
+          trim "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks" \
+            || { echo "::error::KEYSTORE_BASE64 isn't valid base64: re-paste it"; exit 1; }
+          echo "Decoded keystore: $(stat -c %s "$RUNNER_TEMP/release.jks") bytes (expected about 4,260)"
+          if ! out=$(keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PW" -alias "$ALIAS" 2>&1); then
+            echo "$out" | grep -i 'keytool error' | sed 's/^/keytool says: /'
+            echo "::error::Keystore check failed (see 'keytool says' above)"
+            exit 1
+          fi
+          {
+            echo "TARTARUS_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+            echo "TARTARUS_KEYSTORE_PASSWORD=$STORE_PW"
+            echo "TARTARUS_KEY_PASSWORD=$KEY_PW"
+            echo "TARTARUS_KEY_ALIAS=$ALIAS"
+          } >> "$GITHUB_ENV"
+          echo "Release key OK"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APKs
+        working-directory: android
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            sed -i "s/^versionName=.*/versionName=${GITHUB_REF_NAME#v}/" version.properties
+          fi
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APKs
+        run: |
+          VERSION=$(grep '^versionName=' android/version.properties | cut -d= -f2)
+          mkdir dist
+          for f in android/app/build/outputs/apk/release/*.apk; do
+            abi=$(basename "$f" .apk | sed -E 's/^app-(.*)-release(-unsigned)?$/\1/')
+            cp "$f" "dist/tartarus-${VERSION}-${abi}.apk"
+          done
+          cp out/report.md dist/filter-report.md
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: dist/
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+
+  # Boots an Android emulator and runs the on-device tests (androidTest):
+  # VPN starts, ad domains are blocked, normal traffic flows, the firewall
+  # forwards allowed apps and cuts off blocked ones.
+  device-test:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the Rust core for the emulator
+        run: |
+          cargo install cargo-ndk --locked
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t x86_64 -o android/app/src/main/jniLibs build --release -p tartarus-jni
+
+      - name: Compile the built-in filter bundle
+        run: |
+          scripts/fetch-lists.sh lists
+          cargo run --release -p tartarus-cli -- compile filters lists out
+          cp out/tartarus-unsigned.bundle android/app/src/main/assets/tartarus.bundle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the test APKs
+        working-directory: android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on-device tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          working-directory: android
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell appops set io.github.itzaeksia.tartarus ACTIVATE_VPN allow
+            adb shell am instrument -w io.github.itzaeksia.tartarus.test/androidx.test.runner.AndroidJUnitRunner | tee ../instrument.txt
+            grep -q "^OK (" ../instrument.txt

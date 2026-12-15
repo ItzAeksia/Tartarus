@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ItzAeksia/Tartarus/security/advisories/new
+    about: Report security problems privately, not as an issue.
+  - name: Questions and ideas
+    url: https://github.com/ItzAeksia/Tartarus/discussions
+    about: Ask questions or suggest features in Discussions.

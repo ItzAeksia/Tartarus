@@ -1,0 +1,17 @@
+[package]
+name = "tartarus-jni"
+description = "Android JNI bindings for the Tartarus core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "tartarus"
+crate-type = ["cdylib"]
+
+[dependencies]
+tartarus-core = { path = "../tartarus-core" }
+tartarus-tunnel = { path = "../tartarus-tunnel" }
+jni = { version = "0.21", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

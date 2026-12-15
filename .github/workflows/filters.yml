@@ -1,0 +1,67 @@
+# Rebuilds the filter bundle every 6 hours and publishes it on GitHub Pages
+# (https://itzaeksia.github.io/Tartarus/), where the apps fetch it. Pages is
+# used instead of a release because releases here are immutable.
+# Needs the FILTER_SIGNING_KEY secret (base64 of an Ed25519 PEM private key);
+# without it the run still tests the lists but publishes nothing.
+name: Filters
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['filters/**', 'core/**', 'scripts/**', '.github/workflows/filters.yml']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: filters
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Fetch lists
+        run: scripts/fetch-lists.sh lists
+
+      - name: Load the filter signing key
+        env:
+          FILTER_SIGNING_KEY: ${{ secrets.FILTER_SIGNING_KEY }}
+        run: scripts/load-signing-key.sh
+
+      - name: Compile, test for breakage, sign
+        run: |
+          cargo run --release -p tartarus-cli -- compile filters lists out
+          cat out/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify signature against the key the apps ship with
+        if: hashFiles('out/tartarus.bundle') != ''
+        run: cargo run --release -p tartarus-cli -- verify out/tartarus.bundle core/tartarus-core/keys/bundle_signing.pub
+
+      - name: Prepare site
+        if: hashFiles('out/tartarus.bundle') != ''
+        run: |
+          mkdir site
+          cp out/tartarus.bundle out/tartarus.bundle.sha256 out/report.md site/
+          printf '<!doctype html><title>Tartarus filters</title><p>Signed filter bundle for <a href="https://github.com/ItzAeksia/Tartarus">Tartarus</a>, rebuilt every 6 hours. The app downloads it automatically. <a href="report.md">Latest build report</a>.</p>\n' > site/index.html
+
+      - uses: actions/upload-pages-artifact@v4
+        if: hashFiles('out/tartarus.bundle') != ''
+        with:
+          path: site
+
+      - id: deploy
+        if: hashFiles('out/tartarus.bundle') != ''
+        uses: actions/deploy-pages@v4

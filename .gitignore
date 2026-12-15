@@ -1,0 +1,16 @@
+/target/
+/lists/
+/out/
+*.key
+*.jks
+*.keystore
+local.properties
+.gradle/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/tartarus.bundle
+android/app/src/main/assets/extensions/
+.idea/
+*.iml
+.DS_Store

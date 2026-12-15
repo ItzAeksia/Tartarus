@@ -1,0 +1,34 @@
+name: Broken site or app
+description: Something stopped working while Tartarus was on
+labels: [breakage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Quick fix while you wait: open Activity in Tartarus, find a blocked entry from that app around the time it broke, and tap "Allow for <app> only". Tell us which domain fixed it.
+  - type: input
+    id: where
+    attributes:
+      label: App or website
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What broke?
+      placeholder: e.g. login fails, video won't load, payment page blank
+    validations:
+      required: true
+  - type: input
+    id: domain
+    attributes:
+      label: Domain that fixed it (if you found one)
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Strength
+      options: [Balanced, Strict]
+  - type: input
+    id: version
+    attributes:
+      label: Tartarus version and phone model

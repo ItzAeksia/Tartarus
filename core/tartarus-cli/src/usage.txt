@@ -1,0 +1,6 @@
+usage:
+  tartarus keygen <private-key-file> <public-key-file>
+  tartarus compile <filters-dir> <lists-dir> <out-dir>
+  tartarus verify <bundle> [public-key-file]
+  tartarus check <bundle> [--strict] <domain>...
+  tartarus clean <url>
