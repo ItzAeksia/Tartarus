@@ -1,4 +1,6 @@
-# Builds the APKs and publishes a GitHub release for tags like v0.1.0-alpha.1.
+# Builds the APKs and publishes a GitHub release, either for a pushed tag
+# like v0.1.0-alpha.1 or from the Actions tab: Android > Run workflow, with a
+# version such as 0.1.0-alpha.1 (the tag is created for you).
 # Release signing uses the repository secrets KEYSTORE_BASE64,
 # KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. Tagged releases refuse to
 # build without them, so a release is never signed with a throwaway key.
@@ -10,6 +12,11 @@ on:
   pull_request:
     paths: ['android/**', 'core/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Version to release, e.g. 0.1.0-alpha.1 (leave empty for a test build)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -20,6 +27,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+
+      - name: Work out the release (if any)
+        env:
+          INPUT_RELEASE: ${{ github.event.inputs.release }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          elif [ -n "$INPUT_RELEASE" ]; then
+            echo "RELEASE_TAG=v${INPUT_RELEASE#v}" >> "$GITHUB_ENV"
+          fi
 
       - uses: actions/setup-java@v5
         with:
@@ -61,7 +78,7 @@ jobs:
           RAW_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ -n "${RELEASE_TAG:-}" ]; then
               echo "::error::KEYSTORE_BASE64 secret missing; refusing to publish a release with a throwaway key"
               exit 1
             fi
@@ -94,8 +111,10 @@ jobs:
       - name: Build APKs
         working-directory: android
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            sed -i "s/^versionName=.*/versionName=${GITHUB_REF_NAME#v}/" version.properties
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            sed -i "s/^versionName=.*/versionName=${RELEASE_TAG#v}/" version.properties
+            # Always increasing, so every release installs over the last one.
+            sed -i "s/^versionCode=.*/versionCode=${GITHUB_RUN_NUMBER}/" version.properties
           fi
           ./gradlew assembleRelease --no-daemon --stacktrace
 
@@ -116,13 +135,18 @@ jobs:
           name: apks
           path: dist/
 
+      # Releases here are immutable once published, so upload everything to
+      # a draft first, then publish.
       - name: Publish release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          generate_release_notes: true
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$RELEASE_TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$RELEASE_TAG" dist/* --target "$GITHUB_SHA" --draft --generate-notes $pre \
+            --title "Tartarus ${RELEASE_TAG#v}"
+          gh release edit "$RELEASE_TAG" --draft=false
 
   # Boots an Android emulator and runs the on-device tests (androidTest):
   # VPN starts, ad domains are blocked, normal traffic flows, the firewall
