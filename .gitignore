@@ -10,7 +10,7 @@ android/build/
 android/app/build/
 android/app/src/main/jniLibs/
 android/app/src/main/assets/tartarus.bundle
-android/app/src/main/assets/extensions/
+android/app/src/main/assets/extensions/ublock/
 .idea/
 *.iml
 .DS_Store

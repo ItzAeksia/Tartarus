@@ -19,6 +19,9 @@ class TartarusApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // GeckoView runs tabs, GPU and extensions in child processes of this app.
+        // They only need the Gecko classes, not the VPN, engine or update worker.
+        if (!isMainProcess()) return
         settings = Settings(this)
         stats = Stats(this)
         engine = Engine(this, settings)
@@ -26,6 +29,17 @@ class TartarusApp : Application() {
             NotificationChannel(CHANNEL_STATUS, getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW),
         )
         FilterUpdateWorker.schedule(this, settings.updateHours)
+    }
+
+    private fun isMainProcess(): Boolean {
+        val name = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            getProcessName()
+        } else {
+            val pid = android.os.Process.myPid()
+            getSystemService(android.app.ActivityManager::class.java)
+                .runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+        }
+        return name == null || name == packageName
     }
 
     companion object {
