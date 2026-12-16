@@ -195,7 +195,7 @@ jobs:
 
       - name: Build the test APKs
         working-directory: android
-        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+        run: ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon
 
       - name: Enable KVM
         run: |

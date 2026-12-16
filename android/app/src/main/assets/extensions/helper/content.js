@@ -74,11 +74,67 @@
     port.postMessage({ type: "reader", ok: true });
   }
 
+  // ---- video downloader: <video>/<audio> tags on the page, plus what the
+  // background script saw load (embedded players, streams).
+  const SKIP = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/;
+
+  function pageMedia() {
+    const out = new Map();
+    const add = (src, el) => {
+      if (!src || !/^https?:/i.test(src)) return;
+      const audio = el && el.tagName === "AUDIO";
+      const m3u8 = /\.m3u8(\?|$)/i.test(src);
+      out.set(src, {
+        url: src,
+        kind: m3u8 ? "hls" : "file",
+        mime: m3u8 ? "application/vnd.apple.mpegurl" : (el && el.type) || (audio ? "audio/mpeg" : "video/mp4"),
+        size: -1,
+      });
+    };
+    for (const el of document.querySelectorAll("video, audio")) {
+      add(el.currentSrc || el.src, el);
+      for (const s of el.querySelectorAll("source")) add(s.src, el);
+    }
+    for (const meta of document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]')) {
+      add(meta.content, null);
+    }
+    return out;
+  }
+
+  function mediaTitle() {
+    const og = document.querySelector('meta[property="og:title"]');
+    return (og && og.content) || document.title || location.hostname;
+  }
+
+  async function sendMedia(port) {
+    const found = pageMedia();
+    try {
+      const seen = await browser.runtime.sendMessage({ type: "media" });
+      for (const item of seen || []) {
+        const old = found.get(item.url);
+        if (!old || old.size < item.size) found.set(item.url, item);
+      }
+    } catch (e) {}
+    port.postMessage({ type: "media", items: [...found.values()], title: mediaTitle() });
+  }
+
   let port;
   try {
     port = browser.runtime.connectNative("tartarus");
   } catch (e) {
     return;
+  }
+
+  if (!SKIP.test(location.hostname)) {
+    browser.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === "mediaFound") port.postMessage({ type: "mediaFound", count: msg.count });
+    });
+    const countTags = () => {
+      const n = pageMedia().size;
+      if (n > 0) port.postMessage({ type: "mediaFound", count: n });
+    };
+    window.addEventListener("load", countTags, { once: true });
+    document.addEventListener("play", countTags, true);
   }
   port.onMessage.addListener((msg) => {
     if (!msg) return;
@@ -91,6 +147,8 @@
           checkOwnDark();
         }
       }
+    } else if (msg.type === "media") {
+      sendMedia(port);
     } else if (msg.type === "reader") {
       if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => reader(port), { once: true });

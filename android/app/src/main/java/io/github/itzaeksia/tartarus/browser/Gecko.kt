@@ -48,11 +48,17 @@ object Gecko {
                     .build(),
             )
             .allowInsecureConnections(if (prefs.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
+            .automaticFontSizeAdjustment(false)
+            .fontSizeFactor(prefs.textScale / 100f)
+            .forceUserScalableEnabled(prefs.forceZoom)
             .build()
         runtime = GeckoRuntime.create(context.applicationContext, settings)
         runtime.settings.setFingerprintingProtection(prefs.blockFingerprinting)
         runtime.settings.setFingerprintingProtectionPrivateBrowsing(true)
-        install(UBO_PATH, UBO_ID, _ubo) { ShieldsBridge.attach(it) }
+        install(UBO_PATH, UBO_ID, _ubo) {
+            ShieldsBridge.attach(it)
+            ShieldsBridge.onConnected = { ShieldsBridge.setAnnoyances(prefs.hideAnnoyances) }
+        }
         install(HELPER_PATH, HELPER_ID, _helper) { Browser.onHelperReady() }
     }
 
@@ -114,6 +120,8 @@ object Gecko {
         )
         runtime.settings.setFingerprintingProtection(prefs.blockFingerprinting)
         runtime.settings.setGlobalPrivacyControl(prefs.globalPrivacyControl)
+        runtime.settings.setFontSizeFactor(prefs.textScale / 100f)
+        runtime.settings.setForceUserScalableEnabled(prefs.forceZoom)
     }
 }
 
@@ -131,6 +139,7 @@ object ShieldsBridge {
             object : WebExtension.MessageDelegate {
                 override fun onConnect(p: WebExtension.Port) {
                     port = p
+                    onConnected?.invoke()
                     p.setDelegate(object : WebExtension.PortDelegate {
                         override fun onPortMessage(message: Any, p2: WebExtension.Port) {
                             val json = message as? JSONObject ?: return
@@ -173,4 +182,13 @@ object ShieldsBridge {
     }
 
     val available: Boolean get() = port != null
+
+    /** Runs each time uBlock Origin's background page connects. */
+    var onConnected: (() -> Unit)? = null
+
+    /** Cookie notices, "open in app" banners and newsletter pop-ups (uBlock Origin lists). */
+    fun setAnnoyances(on: Boolean) {
+        val p = port ?: return
+        p.postMessage(JSONObject().put("id", nextId++).put("type", "annoyances").put("on", on))
+    }
 }

@@ -72,6 +72,36 @@ class BrowserPrefs(context: Context) {
         get() = prefs.getBoolean("background_play", true)
         set(v) = edit { putBoolean("background_play", v) }
 
+    /** Address bar at the bottom of the screen, within thumb reach. */
+    var toolbarBottom: Boolean
+        get() = prefs.getBoolean("toolbar_bottom", true)
+        set(v) = edit { putBoolean("toolbar_bottom", v) }
+
+    /** Slide the address bar away while scrolling down a page. */
+    var hideToolbarOnScroll: Boolean
+        get() = prefs.getBoolean("hide_toolbar", true)
+        set(v) = edit { putBoolean("hide_toolbar", v) }
+
+    /** Swipe left or right on the address bar to switch tabs. */
+    var swipeTabs: Boolean
+        get() = prefs.getBoolean("swipe_tabs", true)
+        set(v) = edit { putBoolean("swipe_tabs", v) }
+
+    /** Text size for all sites, in percent. */
+    var textScale: Int
+        get() = prefs.getInt("text_scale", 100)
+        set(v) = edit { putInt("text_scale", v) }
+
+    /** Let pinch-zoom work even on sites that try to block it. */
+    var forceZoom: Boolean
+        get() = prefs.getBoolean("force_zoom", true)
+        set(v) = edit { putBoolean("force_zoom", v) }
+
+    /** Hide cookie notices, "open in app" banners and newsletter pop-ups. */
+    var hideAnnoyances: Boolean
+        get() = prefs.getBoolean("annoyances", true)
+        set(v) = edit { putBoolean("annoyances", v) }
+
     /** Sites with JavaScript blocked (hostnames). */
     var noScriptSites: Set<String>
         get() = prefs.getStringSet("noscript", emptySet())!!.toSet()
