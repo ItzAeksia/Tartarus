@@ -2,8 +2,9 @@
 
 | Component | Use | Licence |
 |---|---|---|
-| [uBlock Origin](https://github.com/gorhill/uBlock) | Bundled in the built-in browser (Phase 0) | GPLv3 |
+| [uBlock Origin](https://github.com/gorhill/uBlock) | Bundled in the built-in browser, with a small Shields bridge added (scripts/ubo-bridge.js) | GPLv3 |
 | [GeckoView](https://mozilla.github.io/geckoview/) | Built-in browser engine | MPL 2.0 |
+| [Readability.js](https://github.com/mozilla/readability) | Reader mode | Apache-2.0 |
 | [ed25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) | Filter bundle signatures | BSD-3-Clause |
 | [url](https://github.com/servo/rust-url) | Link cleaning | MIT / Apache-2.0 |
 | [jni](https://github.com/jni-rs/jni-rs) | Android bindings | MIT / Apache-2.0 |

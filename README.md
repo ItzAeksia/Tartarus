@@ -10,7 +10,7 @@ Tartarus blocks ads, trackers and malware across every app on your phone, and sh
 
 - **Blocks ads, trackers and malware in every app** through a local VPN that filters DNS on your phone. Nothing is sent to any server of ours, because there isn't one.
 - **Uncloaks disguised trackers.** If `metrics.site.com` secretly points at an ad company, it's still blocked.
-- **Built-in browser** (Firefox's engine, GeckoView) with uBlock Origin built in, for full web filtering without root: first-party ads, cosmetic leftovers, pop-ups.
+- **Tartarus Browser**, its own app icon: Firefox's engine with uBlock Origin built in, so websites get full filtering without root. Per-site Shields with blocked counts, tabs and private tabs, bookmarks, history, downloads, reader mode, dark mode for any site, desktop mode, find in page, a choice of private search engines, and background play and picture-in-picture for YouTube and other video.
 - **Clean links.** Share any link to "Clean link" to strip tracking junk (`utm_`, `fbclid`, `si=`...) and skip redirect wrappers. The browser does this automatically.
 - **Two strengths.** Balanced (default) blocks every ad without breaking apps. Strict adds bigger lists, social widgets and annoyances.
 - **Activity log** showing what was blocked and which app asked. Tap any entry to allow it for that one app, everywhere, or block it.

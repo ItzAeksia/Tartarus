@@ -68,6 +68,7 @@ jobs:
           gh release download -R gorhill/uBlock --pattern '*.firefox.signed.xpi' -D ubo
           mkdir -p android/app/src/main/assets/extensions/ublock
           unzip -q ubo/*.xpi -d android/app/src/main/assets/extensions/ublock
+          python3 scripts/patch-ubo.py android/app/src/main/assets/extensions/ublock
           ls ubo
 
       - name: Set up release signing

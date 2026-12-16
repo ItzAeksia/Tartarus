@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Globe behind the Tartarus shield: the browser. -->
+    <path android:fillColor="#2A3550"
+        android:pathData="M54,24a30,30 0,1 0,0.01 0z" />
+    <path android:strokeColor="#5C6F96" android:strokeWidth="2" android:fillColor="#00000000"
+        android:pathData="M24,54h60M54,24c-10,8 -10,52 0,60M54,24c10,8 10,52 0,60" />
+    <path android:fillColor="#E0533D"
+        android:pathData="M54,40L42,45v9c0,8 5,14.5 12,16.5c7,-2 12,-8.5 12,-16.5v-9L54,40z" />
+</vector>
