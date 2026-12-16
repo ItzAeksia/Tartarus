@@ -28,7 +28,7 @@ Tartarus blocks ads, trackers and malware across every app on your phone, and sh
 - **Per-app firewall** (Android 10+). Cut any app off Wi-Fi, mobile data or both, or switch protection off for an app that refuses to work.
 - **Works with your VPN.** Android allows one VPN at a time, so import a WireGuard config from your provider (Proton, Mullvad, IVPN, Windscribe, AirVPN, your own server...). Tartarus blocks ads, then sends everything on through your VPN, lookups included.
 - **Breakage protection.** Banking, payments, sign-in, app stores, maps and other essential domains are tested before every filter release; a rule that would break one is held back.
-- **Filters update every 6 hours** (you choose 1 to 48), signed so a hijacked mirror can't push rules. Updates check a tiny checksum first, so an unchanged bundle costs almost no data.
+- **Filters update every 6 hours** (choose 1, 3, 6, 12, 24 or 48 hours), signed so a hijacked mirror can't push rules. Updates check a tiny checksum first, so an unchanged bundle costs almost no data.
 
 ## Install
 
@@ -59,8 +59,9 @@ core/tartarus-core   Rust filtering engine (shared by every platform)
 core/tartarus-cli    Filter list compiler and bundle signer
 core/tartarus-tunnel Packet engine: DNS filtering, firewall, WireGuard
 core/tartarus-jni    Android bindings
-android/             Android app (Kotlin, Jetpack Compose, GeckoView)
+android/             Android app and browser (Kotlin, Jetpack Compose, GeckoView)
 filters/             Which lists we use, never-allow and must-resolve rules
+scripts/             List fetching, signing, and the uBlock Origin patch for the browser
 ```
 
 Build the Android app locally:
@@ -70,6 +71,11 @@ scripts/fetch-lists.sh lists
 cargo run --release -p tartarus-cli -- compile filters lists out
 cp out/tartarus-unsigned.bundle android/app/src/main/assets/tartarus.bundle
 cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p tartarus-jni
+# uBlock Origin for the browser (needs the GitHub CLI)
+gh release download -R gorhill/uBlock --pattern '*.firefox.signed.xpi' -D ubo
+mkdir -p android/app/src/main/assets/extensions/ublock
+unzip -q ubo/*.xpi -d android/app/src/main/assets/extensions/ublock
+python3 scripts/patch-ubo.py android/app/src/main/assets/extensions/ublock
 cd android && ./gradlew assembleDebug
 ```
 
