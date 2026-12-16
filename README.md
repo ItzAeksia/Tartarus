@@ -6,6 +6,17 @@ Tartarus blocks ads, trackers and malware across every app on your phone, and sh
 
 > **Status: Phase 0 alpha (Android).** It works, but expect rough edges. Report anything that gets through or breaks.
 
+## What's new
+
+**0.1.0-alpha.2**
+- Tartarus Browser rebuilt from scratch: tabs and private tabs, bookmarks, history, downloads, a Shields panel with per-site blocked counts, YouTube background play and picture-in-picture, reader mode, dark mode for any site, desktop mode, find in page and a choice of search engines.
+- Fixed: uBlock Origin never loaded in the browser (its translations folder was left out of the APK), so websites weren't being filtered.
+- Fixed: browser tabs crashed on start.
+- The browser is now tested automatically on an Android emulator before every release.
+
+**0.1.0-alpha.1**
+- First alpha: system-wide DNS blocking, CNAME uncloaking, per-app firewall, WireGuard pass-through for any VPN provider, link cleaning, signed filter updates.
+
 ## What it does today (Phase 0)
 
 - **Blocks ads, trackers and malware in every app** through a local VPN that filters DNS on your phone. Nothing is sent to any server of ours, because there isn't one.
