@@ -2,6 +2,19 @@ package io.github.itzaeksia.tartarus.browser
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,15 +95,18 @@ import org.mozilla.geckoview.GeckoView
 
 private val PrivatePurple = Color(0xFF3B1F6B)
 
-enum class Sheet { NONE, MENU, SHIELDS, TABS, LIBRARY, SETTINGS }
+enum class Sheet { NONE, MENU, SHIELDS, TABS, LIBRARY, SETTINGS, MEDIA }
 
 @Composable
 fun BrowserScreen(activity: BrowserActivity) {
     val tab = Browser.selected ?: return
     val pip by activity.pip
+    val prefsVersion by Browser.prefs.version.collectAsState()
+    val bottom = prefsVersion.let { Browser.prefs.toolbarBottom }
     var editing by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
+    val snackbar = remember { SnackbarHostState() }
 
     // Full-screen video hides the bars.
     LaunchedEffect(tab.fullscreen) {
@@ -101,6 +117,14 @@ fun BrowserScreen(activity: BrowserActivity) {
         } else {
             ctl.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    // "Tab closed · Undo"
+    LaunchedEffect(Browser.closedEvent) {
+        if (Browser.closedEvent == 0) return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        val r = snackbar.showSnackbar("Tab closed", actionLabel = "Undo", duration = SnackbarDuration.Short)
+        if (r == SnackbarResult.ActionPerformed) Browser.reopenClosed()
     }
 
     ShieldsPoller(tab)
@@ -120,38 +144,48 @@ fun BrowserScreen(activity: BrowserActivity) {
     }
 
     val chrome = !tab.fullscreen && !pip
+    val barVisible = chrome && (Browser.toolbarShown || editing || finding || tab.isNewTab || tab.progress < 100)
+    val bar: @Composable () -> Unit = {
+        AnimatedVisibility(
+            visible = barVisible,
+            enter = expandVertically(expandFrom = if (bottom) Alignment.Top else Alignment.Bottom),
+            exit = shrinkVertically(shrinkTowards = if (bottom) Alignment.Top else Alignment.Bottom),
+        ) {
+            Column {
+                if (bottom) Progress(tab)
+                Toolbar(
+                    tab = tab,
+                    editing = editing,
+                    onEdit = { editing = it },
+                    onShields = { sheet = Sheet.SHIELDS },
+                    onTabs = { sheet = Sheet.TABS },
+                    onMenu = { sheet = Sheet.MENU },
+                    onMedia = { sheet = Sheet.MEDIA },
+                )
+                if (!bottom) Progress(tab)
+            }
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .then(if (chrome) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier),
     ) {
-        if (chrome) {
-            TopBar(
-                tab = tab,
-                editing = editing,
-                onEdit = { editing = it },
-                onShields = { sheet = Sheet.SHIELDS },
-                onTabs = { sheet = Sheet.TABS },
-                onMenu = { sheet = Sheet.MENU },
-            )
-            if (tab.progress < 100 && !tab.isNewTab) {
-                LinearProgressIndicator(progress = { tab.progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
-            } else {
-                Spacer(Modifier.height(2.dp))
-            }
-        }
+        if (!bottom) bar()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             GeckoHost(activity, tab)
             if (tab.isNewTab) NewTabPage(tab)
             if (editing && chrome) {
-                Suggestions(tab, onPick = { url ->
+                Suggestions(tab, bottom, onPick = { url ->
                     editing = false
                     Browser.load(tab, url)
                 })
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (finding && chrome) FindBar(tab) { finding = false }
+        if (bottom) bar()
     }
 
     when (sheet) {
@@ -165,11 +199,21 @@ fun BrowserScreen(activity: BrowserActivity) {
         Sheet.TABS -> TabsScreen(onDismiss = { sheet = Sheet.NONE })
         Sheet.LIBRARY -> LibraryScreen(activity) { sheet = Sheet.NONE }
         Sheet.SETTINGS -> BrowserSettingsScreen(activity) { sheet = Sheet.NONE }
+        Sheet.MEDIA -> MediaSheet(activity, tab) { sheet = Sheet.NONE }
         Sheet.NONE -> {}
     }
     Browser.contextMenu?.let { ContextMenuSheet(activity, it) { Browser.contextMenu = null } }
     Browser.prompt?.let { PromptDialogs(activity, it) }
     Toasts(activity)
+}
+
+@Composable
+private fun Progress(tab: Tab) {
+    if (tab.progress < 100 && !tab.isNewTab) {
+        LinearProgressIndicator(progress = { tab.progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
+    } else {
+        Spacer(Modifier.height(2.dp))
+    }
 }
 
 /** Polls the bundled uBlock Origin for this page's blocked count and Shields state. */
@@ -208,17 +252,21 @@ private fun GeckoHost(activity: BrowserActivity, tab: Tab) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TopBar(
+private fun Toolbar(
     tab: Tab,
     editing: Boolean,
     onEdit: (Boolean) -> Unit,
     onShields: () -> Unit,
     onTabs: () -> Unit,
     onMenu: () -> Unit,
+    onMedia: () -> Unit,
 ) {
+    val context = LocalContext.current
     val barColor = if (tab.private) PrivatePurple else MaterialTheme.colorScheme.surfaceContainer
     val onBar = if (tab.private) Color.White else MaterialTheme.colorScheme.onSurface
+    val swipe = Browser.prefs.swipeTabs
     Row(
         Modifier.fillMaxWidth().background(barColor).padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -230,12 +278,39 @@ private fun TopBar(
             }, onCancel = { onEdit(false) })
             return@Row
         }
+        var drag by remember { mutableFloatStateOf(0f) }
         Row(
             Modifier
                 .weight(1f)
                 .height(42.dp)
                 .background(onBar.copy(alpha = 0.08f), RoundedCornerShape(21.dp))
-                .clickable { onEdit(true) }
+                .then(
+                    if (swipe) {
+                        Modifier.pointerInput(tab.id) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { drag = 0f },
+                                onDragEnd = {
+                                    // Swipe left for the next tab, right for the previous one.
+                                    if (drag < -120f) Browser.switchTab(+1) else if (drag > 120f) Browser.switchTab(-1)
+                                    drag = 0f
+                                },
+                                onDragCancel = { drag = 0f },
+                            ) { _, dx -> drag += dx }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .combinedClickable(
+                    onClick = { onEdit(true) },
+                    onLongClick = {
+                        if (!tab.isNewTab) {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("link", tab.url))
+                            Browser.toast = "Link copied"
+                        }
+                    },
+                )
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -251,10 +326,19 @@ private fun TopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontSize = 15.sp,
+                modifier = Modifier.weight(1f),
             )
+            if (tab.mediaFound > 0 && VideoDownloader.supported(tab.url)) {
+                Icon(
+                    painterResource(R.drawable.ic_download),
+                    "Download video",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp).clickable(onClick = onMedia).padding(6.dp),
+                )
+            }
         }
         ShieldButton(tab, onBar, onShields)
-        TabCount(onBar, onTabs)
+        TabCount(onBar, onTabs, onLong = { Browser.newTab(NEW_TAB, private = tab.private, select = true) })
         IconButton(onClick = onMenu) { Icon(Icons.Filled.MoreVert, "Menu", tint = onBar) }
     }
 }
@@ -280,10 +364,11 @@ private fun ShieldButton(tab: Tab, tint: Color, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabCount(tint: Color, onClick: () -> Unit) {
+private fun TabCount(tint: Color, onClick: () -> Unit, onLong: () -> Unit) {
     val n = Browser.tabs.size
-    Box(Modifier.size(44.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).combinedClickable(onClick = onClick, onLongClick = onLong), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(22.dp).border(2.dp, tint, RoundedCornerShape(5.dp)),
             contentAlignment = Alignment.Center,
@@ -333,7 +418,7 @@ private object SuggestState {
 }
 
 @Composable
-private fun Suggestions(tab: Tab, onPick: (String) -> Unit) {
+private fun Suggestions(tab: Tab, bottom: Boolean, onPick: (String) -> Unit) {
     val q = SuggestState.query.trim()
     var web by remember { mutableStateOf(emptyList<String>()) }
     val local = remember(q) { if (q.isEmpty()) Browser.db.topSites(6) else Browser.db.search(q) }
@@ -343,7 +428,8 @@ private fun Suggestions(tab: Tab, onPick: (String) -> Unit) {
         delay(150)
         web = fetchSuggestions(q)
     }
-    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).imePadding()) {
+    // With the address bar at the bottom, the best match sits next to it.
+    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), reverseLayout = bottom) {
         if (q.isNotEmpty()) {
             item {
                 SuggestionRow(Icons.Filled.Search, q, "Search with ${Browser.prefs.searchEngine.label}") {

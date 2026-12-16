@@ -25,8 +25,36 @@ function storeFor(url) {
   return fallback;
 }
 
+// Cookie notices, "open in app" banners and newsletter/notification pop-ups.
+// Off by default in uBlock Origin; Tartarus turns them on unless the user
+// switches "Hide annoyances" off.
+const ANNOYANCE_LISTS = [
+  "fanboy-cookiemonster",
+  "ublock-cookies-easylist",
+  "adguard-mobile-app-banners",
+  "easylist-newsletters",
+  "easylist-notifications",
+];
+
+async function setAnnoyances(on) {
+  await µb.isReadyPromise;
+  const selected = new Set(µb.selectedFilterLists);
+  const has = ANNOYANCE_LISTS.every((k) => selected.has(k));
+  const none = ANNOYANCE_LISTS.every((k) => !selected.has(k));
+  if ((on && has) || (!on && none)) return;
+  const wanted = on
+    ? [...selected, ...ANNOYANCE_LISTS.filter((k) => k in µb.availableFilterLists)]
+    : [...selected].filter((k) => !ANNOYANCE_LISTS.includes(k));
+  await µb.applyFilterListSelection({ toSelect: wanted });
+  await µb.loadFilterLists();
+}
+
 port.onMessage.addListener((msg) => {
   if (!msg || typeof msg.id !== "number") return;
+  if (msg.type === "annoyances") {
+    setAnnoyances(msg.on === true).catch(() => {});
+    return;
+  }
   const reply = { id: msg.id };
   try {
     if (msg.type === "stats") {

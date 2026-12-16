@@ -49,6 +49,13 @@ class Tab(val id: Long, val private: Boolean, startUrl: String) {
 
     var helperPort: WebExtension.Port? = null
 
+    /** Vertical scroll position of the page, for hiding the address bar. */
+    var scrollY = 0
+    /** Videos and audio the helper found on this page. */
+    var mediaFound by mutableIntStateOf(0)
+    /** Waiting for the helper's list of media on this page. */
+    var onMedia: ((List<MediaItem>) -> Unit)? = null
+
     val isNewTab: Boolean get() = url.isBlank() || url == NEW_TAB
     val host: String get() = Uri.parse(url).host ?: ""
 }
@@ -72,6 +79,15 @@ object Browser {
     var contextMenu by mutableStateOf<ContextMenuRequest?>(null)
     var prompt by mutableStateOf<PendingPrompt?>(null)
     var toast by mutableStateOf<String?>(null)
+
+    /** Whether the address bar is showing (it slides away while scrolling). */
+    var toolbarShown by mutableStateOf(true)
+
+    /** Recently closed tabs, newest last, so they can be reopened. */
+    private val closed = ArrayList<Pair<String, Int>>()
+    /** Bumped when a tab closes, to offer "Undo". */
+    var closedEvent by mutableIntStateOf(0)
+    val canReopen: Boolean get() = closed.isNotEmpty()
 
     val selected: Tab? get() = tabs.firstOrNull { it.id == selectedId }
 
@@ -109,12 +125,18 @@ object Browser {
         selectedId = tab.id
         ensureSession(tab)
         tab.session?.setActive(true)
+        toolbarShown = true
         save()
     }
 
     fun close(tab: Tab) {
         val i = tabs.indexOf(tab)
         if (i < 0) return
+        if (!tab.private && !tab.isNewTab) {
+            closed += tab.url to i
+            if (closed.size > 25) closed.removeAt(0)
+            closedEvent++
+        }
         tabs.removeAt(i)
         tab.session?.close()
         tab.session = null
@@ -125,6 +147,30 @@ object Browser {
         }
         MediaPlaybackService.update(appContext)
         save()
+    }
+
+    /** Reopens the most recently closed tab where it was. */
+    fun reopenClosed() {
+        val (url, index) = closed.removeLastOrNull() ?: return
+        val tab = Tab(nextId++, false, url)
+        tabs.add(index.coerceIn(0, tabs.size), tab)
+        select(tab)
+        save()
+    }
+
+    /** Moves to the next (+1) or previous (-1) tab of the same kind. */
+    fun switchTab(direction: Int) {
+        val cur = selected ?: return
+        val same = tabs.filter { it.private == cur.private }
+        val next = same.getOrNull(same.indexOf(cur) + direction) ?: return
+        select(next)
+    }
+
+    /** Asks the helper for this page's videos; the answer comes to [Tab.onMedia]. */
+    fun requestMedia(tab: Tab, onResult: (List<MediaItem>) -> Unit) {
+        val port = tab.helperPort ?: return onResult(emptyList())
+        tab.onMedia = onResult
+        port.postMessage(JSONObject().put("type", "media"))
     }
 
     fun closeAll(private: Boolean) {
@@ -314,6 +360,9 @@ object Browser {
                 tab.progress = 5
                 tab.blocked = 0
                 tab.trackers = 0
+                tab.mediaFound = 0
+                tab.scrollY = 0
+                if (tab.id == selectedId) toolbarShown = true
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
@@ -419,6 +468,19 @@ object Browser {
             }
         }
 
+        s.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                val dy = scrollY - tab.scrollY
+                tab.scrollY = scrollY
+                if (tab.id != selectedId || !prefs.hideToolbarOnScroll) return
+                when {
+                    scrollY < 40 -> toolbarShown = true
+                    dy > 12 -> toolbarShown = false
+                    dy < -12 -> toolbarShown = true
+                }
+            }
+        }
+
         s.promptDelegate = Prompts(tab)
         s.permissionDelegate = Permissions(tab)
         attachHelper(tab, s)
@@ -436,8 +498,18 @@ object Browser {
                     port.setDelegate(object : WebExtension.PortDelegate {
                         override fun onPortMessage(message: Any, port: WebExtension.Port) {
                             val json = message as? JSONObject ?: return
-                            if (json.optString("type") == "reader" && !json.optBoolean("ok", true)) {
-                                toast = "This page can't be shown in reader mode"
+                            when (json.optString("type")) {
+                                "reader" -> if (!json.optBoolean("ok", true)) toast = "This page can't be shown in reader mode"
+                                "mediaFound" -> tab.mediaFound = maxOf(tab.mediaFound, json.optInt("count", 0))
+                                "media" -> {
+                                    val arr = json.optJSONArray("items")
+                                    val title = json.optString("title").ifBlank { tab.title }
+                                    val items = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                                        arr?.optJSONObject(i)?.let { MediaItem.from(it, tab.url, title) }
+                                    }.filter { it.url.startsWith("http") }
+                                    tab.onMedia?.invoke(items)
+                                    tab.onMedia = null
+                                }
                             }
                         }
 

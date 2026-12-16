@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,7 +80,16 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.itzaeksia.tartarus.R
 import java.text.DateFormat
 import java.util.Date
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.StorageController
 
@@ -109,11 +120,22 @@ fun MenuSheet(activity: BrowserActivity, tab: Tab, onDismiss: () -> Unit, onFind
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             MenuItem("New tab") { Browser.newTab(NEW_TAB, private = false, select = true); onDismiss() }
             MenuItem("New private tab") { Browser.newTab(NEW_TAB, private = true, select = true); onDismiss() }
+            if (Browser.canReopen) MenuItem("Reopen closed tab") { Browser.reopenClosed(); onDismiss() }
             MenuItem("Bookmarks, history and downloads") { onOpen(Sheet.LIBRARY) }
             if (!tab.isNewTab) {
+                if (VideoDownloader.supported(tab.url)) {
+                    MenuItem(if (tab.mediaFound > 0) "Download video (${tab.mediaFound} found)" else "Download video") { onOpen(Sheet.MEDIA) }
+                }
                 MenuItem("Find in page") { onFind() }
                 MenuItem("Reader mode") { Browser.readerMode(tab); onDismiss() }
                 MenuSwitch("Desktop site", tab.desktop) { Browser.toggleDesktop(tab) }
+                MenuItem("Copy link") {
+                    activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", tab.url))
+                    Browser.toast = "Link copied"
+                    onDismiss()
+                }
+                MenuItem("Save page as PDF") { savePdf(activity, tab); onDismiss() }
+                MenuItem("Add to home screen") { addToHomeScreen(activity, tab); onDismiss() }
             }
             MenuSwitch("Dark mode for sites", prefsVersion.let { Browser.prefs.darkSites }) { Browser.setDarkSites(it) }
             MenuItem("Settings") { onOpen(Sheet.SETTINGS) }
@@ -343,8 +365,9 @@ fun LibraryScreen(activity: BrowserActivity, onDismiss: () -> Unit) {
                         val list = dbVersion.let { Browser.db.downloads() }
                         if (list.isEmpty()) item { Empty("No downloads yet.") }
                         items(list, key = { it.id }) { d ->
+                            val p = Downloads.progress[d.id]
                             val status = when (d.status) {
-                                0 -> "Downloading…"
+                                0 -> if (p != null && p > 0f) "Downloading… ${(p * 100).toInt()}%" else "Downloading…"
                                 1 -> formatSize(d.size)
                                 else -> "Failed"
                             }
@@ -410,6 +433,27 @@ fun BrowserSettingsScreen(activity: BrowserActivity, onDismiss: () -> Unit) {
                 }
                 ToggleRow("Search suggestions", "From DuckDuckGo, never in private tabs", v.let { p.suggestions }) { p.suggestions = it }
 
+                Section("Layout")
+                ToggleRow("Address bar at the bottom", "Easier to reach with your thumb", v.let { p.toolbarBottom }) { p.toolbarBottom = it }
+                ToggleRow("Hide address bar while scrolling", "More room for the page; scroll up to bring it back", v.let { p.hideToolbarOnScroll }) {
+                    p.hideToolbarOnScroll = it
+                    if (!it) Browser.toolbarShown = true
+                }
+                ToggleRow("Swipe the address bar to switch tabs", "Long-press it to copy the link", v.let { p.swipeTabs }) { p.swipeTabs = it }
+                val scale = v.let { p.textScale }
+                Text("Text size: $scale%", Modifier.padding(top = 8.dp))
+                Slider(
+                    value = scale.toFloat(),
+                    onValueChange = { p.textScale = (it / 10f).roundToInt() * 10 },
+                    onValueChangeFinished = { Gecko.apply(p) },
+                    valueRange = 50f..200f,
+                    steps = 14,
+                )
+                ToggleRow("Always allow zoom", "Pinch-zoom even on sites that try to block it", v.let { p.forceZoom }) {
+                    p.forceZoom = it
+                    Gecko.apply(p)
+                }
+
                 Section("Privacy")
                 ToggleRow("Strict tracker blocking", null, v.let { p.strictTrackers }) { p.strictTrackers = it; Gecko.apply(p) }
                 ToggleRow("Block fingerprinting", null, v.let { p.blockFingerprinting }) { p.blockFingerprinting = it; Gecko.apply(p) }
@@ -428,6 +472,14 @@ fun BrowserSettingsScreen(activity: BrowserActivity, onDismiss: () -> Unit) {
                 }
 
                 Section("Blocking")
+                ToggleRow(
+                    "Hide annoyances",
+                    "Cookie notices, \"open in app\" banners and newsletter pop-ups",
+                    v.let { p.hideAnnoyances },
+                ) {
+                    p.hideAnnoyances = it
+                    ShieldsBridge.setAnnoyances(it)
+                }
                 Text(
                     "Websites are filtered by uBlock Origin (built in) plus Firefox's tracking protection. " +
                         "Use the shield in the address bar to switch blocking off for one site.",
@@ -525,6 +577,25 @@ fun ContextMenuSheet(activity: BrowserActivity, req: ContextMenuRequest, onDismi
                 MenuItem("Share link") { share(activity, link); onDismiss() }
                 MenuItem("Download link") { Downloads.fetch(activity, link, req.tab.private); onDismiss() }
             }
+            val isMedia = el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO ||
+                el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO
+            if (src != null && isMedia && VideoDownloader.supported(req.tab.url)) {
+                MenuItem("Download video") {
+                    if (src.startsWith("http")) {
+                        val hls = Regex("\\.m3u8(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(src)
+                        val item = MediaItem(src, if (hls) "hls" else "file", if (hls) "" else "video/mp4", -1, req.tab.url,
+                            req.tab.title.ifBlank { req.tab.host })
+                        if (hls) {
+                            Browser.toast = "Use the download button in the address bar to pick a quality"
+                        } else {
+                            VideoDownloader.download(activity, MediaChoice(item, "Video", "", null), req.tab.private)
+                        }
+                    } else {
+                        Browser.toast = "Use the download button in the address bar for this video"
+                    }
+                    onDismiss()
+                }
+            }
             if (src != null && isImage) {
                 MenuItem("Open image in new tab") { Browser.newTab(src, private = req.tab.private, select = true); onDismiss() }
                 MenuItem("Download image") { Downloads.fetch(activity, src, req.tab.private); onDismiss() }
@@ -532,6 +603,102 @@ fun ContextMenuSheet(activity: BrowserActivity, req: ContextMenuRequest, onDismi
             }
         }
     }
+}
+
+// ------------------------------------------------------------ video downloader
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MediaSheet(activity: BrowserActivity, tab: Tab, onDismiss: () -> Unit) {
+    var choices by remember { mutableStateOf<List<MediaChoice>?>(null) }
+    LaunchedEffect(tab.id, tab.url) {
+        choices = null
+        if (!VideoDownloader.supported(tab.url)) {
+            choices = emptyList()
+            return@LaunchedEffect
+        }
+        val items = withTimeoutOrNull(4000) {
+            suspendCancellableCoroutine { c -> Browser.requestMedia(tab) { if (c.isActive) c.resume(it) } }
+        } ?: emptyList()
+        choices = withContext(Dispatchers.IO) { VideoDownloader.choices(items, tab.private) }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+            Text("Download video", style = MaterialTheme.typography.titleLarge)
+            val list = choices
+            when {
+                list == null -> Row(Modifier.padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(24.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text("Looking for videos on this page")
+                }
+                list.isEmpty() -> Text(
+                    "No video found yet. Start playing the video, then try again. " +
+                        "Videos protected with DRM (Netflix, Disney+ and similar) can't be saved.",
+                    Modifier.padding(vertical = 16.dp),
+                )
+                else -> LazyColumn {
+                    items(list) { c ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.label, fontWeight = FontWeight.Medium)
+                                Text(
+                                    c.blocked ?: c.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (c.blocked != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(
+                                enabled = c.blocked == null,
+                                onClick = {
+                                    VideoDownloader.download(activity, c, tab.private)
+                                    onDismiss()
+                                },
+                            ) { Text("Download") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun savePdf(activity: BrowserActivity, tab: Tab) {
+    val s = tab.session ?: return
+    val name = Downloads.safeName(tab.title.ifBlank { tab.host }, "pdf")
+    s.saveAsPdf().accept(
+        { stream -> if (stream != null) Downloads.saveStream(activity, name, "application/pdf", stream) },
+        { Browser.toast = "Couldn't save this page as a PDF" },
+    )
+}
+
+/** Pins a shortcut to the page on the home screen. */
+private fun addToHomeScreen(activity: BrowserActivity, tab: Tab) {
+    if (!ShortcutManagerCompat.isRequestPinShortcutSupported(activity)) {
+        Browser.toast = "Your home screen doesn't support shortcuts"
+        return
+    }
+    val label = tab.title.ifBlank { tab.host }.take(40)
+    val size = 192
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = 0xFF3B1F6B.toInt()
+    canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+    paint.color = android.graphics.Color.WHITE
+    paint.textSize = size * 0.5f
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    val letter = tab.host.removePrefix("www.").take(1).uppercase().ifBlank { "T" }
+    canvas.drawText(letter, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2, paint)
+    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).setClass(activity, BrowserActivity::class.java)
+    val info = ShortcutInfoCompat.Builder(activity, "page-" + tab.url.hashCode())
+        .setShortLabel(label)
+        .setIcon(IconCompat.createWithBitmap(bmp))
+        .setIntent(intent)
+        .build()
+    ShortcutManagerCompat.requestPinShortcut(activity, info, null)
 }
 
 // ------------------------------------------------------------ helpers

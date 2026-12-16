@@ -40,7 +40,16 @@ if "tartarus-bridge.js" not in html:
 # Sanity checks: the internals the bridge relies on.
 background_js = (root / "js" / "background.js").read_text(encoding="utf-8")
 ublock_js = (root / "js" / "ublock.js").read_text(encoding="utf-8")
-for needle, text in [("pageStores", background_js), ("toggleTrustedStatus", ublock_js), ("isTrustedSite", ublock_js)]:
+storage_js = (root / "js" / "storage.js").read_text(encoding="utf-8")
+start_js = (root / "js" / "start.js").read_text(encoding="utf-8")
+for needle, text in [
+    ("pageStores", background_js),
+    ("toggleTrustedStatus", ublock_js),
+    ("isTrustedSite", ublock_js),
+    ("applyFilterListSelection", storage_js),
+    ("loadFilterLists", storage_js),
+    ("isReadyPromise", start_js),
+]:
     if needle not in text:
         sys.exit(f"patch-ubo: uBlock Origin no longer has {needle}; update scripts/ubo-bridge.js")
 print("uBlock Origin patched with the Tartarus Shields bridge")
