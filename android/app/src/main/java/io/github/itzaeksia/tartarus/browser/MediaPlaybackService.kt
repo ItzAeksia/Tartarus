@@ -22,7 +22,7 @@ class MediaPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val tab = Browser.tabs.firstOrNull { it.media != null && (it.mediaPlaying || it.id == lastTabId) }
         when (intent?.action) {
-            ACTION_TOGGLE -> tab?.media?.let { if (tab?.mediaPlaying == true) it.pause() else it.play() }
+            ACTION_TOGGLE -> tab?.media?.let { if (tab.mediaPlaying) it.pause() else it.play() }
             ACTION_STOP -> {
                 tab?.media?.pause()
                 stopForeground(STOP_FOREGROUND_REMOVE)
