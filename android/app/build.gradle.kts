@@ -85,6 +85,9 @@ android {
     androidResources {
         // The filter bundle is already dense; compressing it gains nothing.
         noCompress += "bundle"
+        // The default pattern drops folders starting with "_", which removes
+        // uBlock Origin's _locales folder and stops it loading.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
     dependenciesInfo {
         // F-Droid rejects the encrypted dependency blob Google adds by default.
