@@ -18,8 +18,9 @@ here = pathlib.Path(__file__).resolve().parent
 manifest_path = root / "manifest.json"
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 perms = manifest.setdefault("permissions", [])
-if "nativeMessaging" not in perms:
-    perms.append("nativeMessaging")
+for perm in ("nativeMessaging", "geckoViewAddons"):
+    if perm not in perms:
+        perms.append(perm)
 manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
 # The Mozilla signature no longer matches; built-in extensions don't need one.

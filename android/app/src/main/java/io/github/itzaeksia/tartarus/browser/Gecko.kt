@@ -34,7 +34,8 @@ object Gecko {
     fun init(context: Context, prefs: BrowserPrefs) {
         if (::runtime.isInitialized) return
         val settings = GeckoRuntimeSettings.Builder()
-            .consoleOutput(false)
+            // Extension and page console messages go to logcat in debug builds only.
+            .consoleOutput(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             .globalPrivacyControlEnabled(prefs.globalPrivacyControl)
             .contentBlocking(
                 ContentBlocking.Settings.Builder()
@@ -57,6 +58,7 @@ object Gecko {
 
     private fun install(path: String, id: String, into: MutableStateFlow<WebExtension?>, ready: (WebExtension) -> Unit) {
         val controller = runtime.webExtensionController
+        Log.i(TAG, "Installing $id")
         controller.ensureBuiltIn(path, id).accept(
             { ext ->
                 Log.i(TAG, "Installed $id: ${ext?.metaData?.version}")
