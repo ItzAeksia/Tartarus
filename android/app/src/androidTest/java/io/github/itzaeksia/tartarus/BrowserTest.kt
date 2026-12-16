@@ -40,8 +40,8 @@ class BrowserTest {
     @Test
     fun browserLoadsPagesWithBlockerAndHelper() {
         ActivityScenario.launch(BrowserActivity::class.java).use {
+            waitFor("helper loaded", 60_000) { Gecko.helper.value != null }
             waitFor("uBlock Origin loaded", 60_000) { Gecko.ubo.value != null }
-            waitFor("helper loaded") { Gecko.helper.value != null }
 
             inst.runOnMainSync {
                 val t = Browser.newTab("https://example.com/", private = false, select = true)

@@ -59,6 +59,7 @@ object Gecko {
         val controller = runtime.webExtensionController
         controller.ensureBuiltIn(path, id).accept(
             { ext ->
+                Log.i(TAG, "Installed $id: ${ext?.metaData?.version}")
                 if (ext == null) return@accept
                 // Built-in extensions are off in private tabs unless allowed.
                 controller.setAllowedInPrivateBrowsing(ext, true).accept(
@@ -67,7 +68,11 @@ object Gecko {
                         into.value = e
                         ready(e)
                     },
-                    { into.value = ext; ready(ext) },
+                    { err ->
+                        Log.w(TAG, "Private browsing not enabled for $id", err)
+                        into.value = ext
+                        ready(ext)
+                    },
                 )
             },
             { err -> Log.e(TAG, "Couldn't load $id", err) },

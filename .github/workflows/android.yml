@@ -215,5 +215,7 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell appops set io.github.itzaeksia.tartarus ACTIVATE_VPN allow
+            adb logcat -c
             adb shell am instrument -w io.github.itzaeksia.tartarus.test/androidx.test.runner.AndroidJUnitRunner | tee ../instrument.txt
+            adb logcat -d | grep -iE "Tartarus|WebExtension|uBlock|helper@|GeckoViewWebExtension|Extension|addon" | tail -150 || true
             grep -q "^OK (" ../instrument.txt
